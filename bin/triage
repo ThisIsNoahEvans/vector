@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+// Used by the orchestrator thread. Talks to the Issue Triage server on this PC.
+const [action, a, ...rest] = process.argv.slice(2);
+const usage = 'triage list | brief JOB | started JOB THREAD [ENV] [MODEL] | note JOB TEXT | ask JOB TEXT | done JOB | report < file';
+const fail = (m) => { console.error(m); process.exit(1); };
+if (!['list', 'brief', 'started', 'note', 'ask', 'done', 'report'].includes(action)) fail(usage);
+const body = { action };
+if (!['list', 'report'].includes(action)) {
+  body.job = Number(a);
+  if (!Number.isInteger(body.job)) fail(`Give the job number.\n${usage}`);
+}
+if (action === 'started') [body.thread, body.env, body.model] = rest;
+if (action === 'note' || action === 'ask') body.text = rest.join(' ');
+if (action === 'report') { body.text = ''; for await (const c of process.stdin.setEncoding('utf8')) body.text += c; }
+const url = process.env.TRIAGE_URL || 'http://127.0.0.1:4190';
+let res;
+try { res = await fetch(`${url}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-triage': '1' }, body: JSON.stringify(body) }); } catch { fail(`Issue Triage is not answering on ${url}. Try again in a minute.`); }
+const out = await res.json();
+if (!res.ok) fail(out.error);
+console.log(out.brief ?? (out.ok ? 'ok' : JSON.stringify(out, null, 2)));

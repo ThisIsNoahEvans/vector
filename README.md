@@ -4,12 +4,20 @@ A local web page for deciding what happens to open GitHub issues across every T3
 
 - Reads open issues for each T3 project with a GitHub remote, every ten minutes.
 - Sorts new or changed issues with Claude Sonnet (`lib/classify.js`): type, how far an agent can get, plain summary, suggestion, difficulty and risks. Calls go through the account's own `ANTHROPIC_BASE_URL`, so Veil still applies.
-- Approve starts a T3 thread in a new worktree. Approval covers build, merge and deploy; the exact brief is in `lib/prompt.js`.
+- Approve hands the issue to a Gemini Neon Orchestrator thread (`lib/orchestrator.js`), which starts and supervises the worker threads until everything is finished, then writes a rundown. It reports back through `bin/triage`. The server wakes it every 20 minutes and starts a new one, up to four in all, if it dies.
+- Settings can switch to one unsupervised thread per issue instead.
+- Approval covers build, merge and deploy; the exact brief is in `lib/prompt.js`.
 - The model comes from the `model-routing-guide` skill. The tier table is read from its `SKILL.md` and scored by its `score.py`, so edit the guide to change the routing.
 - The machine is picked from your linked T3 environments (`rankMachines` in `lib/machines.js`): it must answer, have the project and have a signed-in account, then always-on, lightly loaded machines win. Machine and model can both be changed, and anything left on its suggestion is decided again when the thread starts.
 - Other machines need a one-time "Connect to T3" in Settings. The access is kept in `data/t3-access.json` and can be revoked in T3 under Authorized clients. Without it, everything runs on this PC.
 - Close, comment and reopen act on GitHub straight away. "Later" is stored only here.
-- Threads that stop early are reminded up to three times, then listed under "Needs you".
+- In one-thread mode, threads that stop early are reminded up to three times, then listed under "Needs you".
+
+## Grok bot
+
+Questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.
+
+Replies come back through MCP at `/mcp` (tools `waiting`, `progress`, `answer`) or `POST /hooks/answer` with `{"job": 1, "message": "..."}`. Both need `Authorization: Bearer <key>`, using the key in `data/grok-key`. That key can read and answer, but not approve or close issues or change settings. An answer does reach an agent with full access, so keep the key private.
 
 ## Run
 

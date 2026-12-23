@@ -109,12 +109,18 @@ main { min-height: 0; }
 .jobs h2:first-child { margin-top: 0; }
 .job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .job b { font-weight: 550; overflow-wrap: anywhere; }
+label.row { flex-wrap: nowrap; }
 .job .row { justify-content: flex-end; }
 .job form { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 6px; }
 
+.run { margin-bottom: 20px; }
+.run h2 { margin: 0; }
+.run summary { cursor: pointer; font-weight: 550; }
+.report { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+
 #toast { position: fixed; left: 50%; bottom: 20px; translate: -50% 0; z-index: 10; display: flex; gap: 16px; align-items: center; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 8px; background: var(--text); color: var(--bg); }
 #toast button { color: inherit; font-weight: 600; }
-dialog { width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 20px; }
+dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: grid; gap: 14px; }
 .machines { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; }

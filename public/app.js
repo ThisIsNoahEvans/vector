@@ -334,7 +334,7 @@ function drawBulk(box, ids) {
   const ask = list.filter((i) => i.ai?.achievable === 'answer_first').length;
   const care = list.filter((i) => i.ai?.risks.length).length;
   fill(box, h('h2', {}, `${ids.length} selected`), h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
-    h('section', { class: 'panel' }, h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
+    h('section', { class: 'panel' }, h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Neon Orchestrator starts them and sees them through. ' : ''}${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
       care > 0 && h('p', { class: 'warn' }, `${care} of these carr${care === 1 ? 'ies' : 'y'} a risk, such as live data or permissions.`),
       h('div', { class: 'row' }, h('button', { class: 'primary', type: 'button', onclick: () => approve(ids, null, '') }, `Approve ${ids.length}, build and deploy`), h('button', { type: 'button', onclick: () => later(ids, view !== 'later') }, view === 'later' ? 'Back to Decide' : 'Later'))),
@@ -347,27 +347,41 @@ function drawJobs(main) {
   if (document.activeElement?.closest?.('.job form') && $('.jobs')) return; // do not wipe a reply being typed
   const typed = new Map([...main.querySelectorAll('.job form input')].map((e) => [e.name, e.value]));
   const top = $('.jobs')?.scrollTop ?? 0;
-  const box = h('div', { class: 'jobs' });
+  const box = h('div', { class: 'jobs' }, runPanel());
   for (const [st, name] of JOB_GROUPS) {
-    const list = S.jobs.filter((j) => (j.state === 'starting' ? 'running' : j.state) === st).slice(0, 50);
+    const list = S.jobs.filter((j) => (j.state === 'starting' ? 'running' : j.state) === st).sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0)).slice(0, 50);
     if (list.length) box.append(h('h2', {}, `${name} (${list.length})`), ...list.map((j) => job(j, typed)));
   }
-  if (!box.children.length) box.append(h('p', { class: 'empty' }, 'No agents yet. Approve an issue and its thread appears here, with a link into T3.'));
+  if (!S.jobs.length) box.append(h('p', { class: 'empty' }, 'No agents yet. Approve an issue and its thread appears here, with a link into T3.'));
   main.replaceChildren(box);
   box.scrollTop = top;
 }
+
+function runPanel() {
+  const r = S.run;
+  if (!r) return null;
+  const words = { active: 'Run in progress', stopped: 'Run stopped', done: 'Last run finished' };
+  const left = S.jobs.filter((j) => j.run_id === r.id && !['done', 'cancelled'].includes(j.state)).length;
+  return h('section', { class: 'panel run' },
+    h('div', { class: 'row' }, h('h2', {}, words[r.state]), h('span', { class: 'muted' }, `${left} left`), r.link && ext(r.link, 'Open orchestrator'),
+      r.state === 'stopped' && h('button', { type: 'button', class: 'primary', onclick: async () => { try { await call('/api/run/resume', {}); await refresh(true); } catch (e) { toast(e.message); } } }, 'Start a new orchestrator')),
+    r.note && h('p', { class: r.state === 'stopped' || r.note.includes('asked') ? 'warn' : 'muted' }, r.note),
+    r.report && h('details', { open: r.state === 'done' }, h('summary', {}, `Rundown, ${ago(r.report_at)}`), h('div', { class: 'report' }, linkify(r.report))));
+}
+/** Plain text with working links; the report is written by an agent, so it is never treated as HTML. */
+const linkify = (text) => text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 $2').split(/(https?:\/\/[^\s)>\]]+)/).map((s, i) => (i % 2 ? ext(s, s.replace('https://github.com/', '')) : s));
 
 function job(j, typed) {
   const act = async (action, message) => { try { await call('/api/job', { id: j.id, action, message }); document.activeElement?.blur(); await refresh(true); } catch (e) { toast(e.message); } };
   const b = (t, fn) => h('button', { type: 'button', onclick: fn }, t);
   const [repo, n] = j.issue_id.split('#');
-  const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: 'Reply, or leave empty to say carry on', value: typed.get(`r${j.id}`) ?? '' });
+  const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: j.run_id ? 'Answer, or empty to accept' : 'Reply, or leave empty to say carry on', value: typed.get(`r${j.id}`) ?? '' });
   const at = j.ended_at ?? j.started_at ?? j.created_at;
   return h('div', { class: 'job' },
     h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${j.pick?.env ? `on ${j.pick.label ?? S.machines.find((m) => m.id === j.pick.env)?.label ?? 'another machine'}, ` : ''}${j.pick?.model ? `${j.pick.model}${j.pick.effort ? ` ${j.pick.effort}` : ''}` : 'model chosen at start'}, ${ago(at)}`),
       (j.detail || j.state === 'starting') && h('p', { class: j.state === 'needs_you' ? 'warn' : 'muted' }, j.detail ?? 'Starting its thread')),
-    h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), j.state === 'needs_you' && !j.thread_id && b('Try again', () => act('retry')), ['queued', 'needs_you'].includes(j.state) && b(j.state === 'queued' ? 'Withdraw' : 'Back to Decide', () => act('cancel'))),
-    j.state === 'needs_you' && j.thread_id && h('form', { onsubmit: (e) => { e.preventDefault(); void act('send', reply.value); } }, reply, h('button', {}, 'Send to agent')));
+    h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), j.state === 'needs_you' && !j.thread_id && !j.run_id && b('Try again', () => act('retry')), (['queued', 'needs_you'].includes(j.state) || (j.run_id && ['running', 'waiting'].includes(j.state))) && b(j.state === 'needs_you' ? 'Back to Decide' : 'Withdraw', () => act('cancel'))),
+    j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act('send', reply.value); } }, reply, h('button', {}, j.run_id ? 'Send answer' : 'Send to agent')));
 }
 
 /* ---------- shared ---------- */
@@ -378,6 +392,17 @@ function toast(msg, undo) {
   fill(t, msg, undo ? h('button', { class: 'plain', type: 'button', onclick: async () => { t.hidden = true; try { await undo(); } catch (e) { toast(e.message); } } }, 'Undo') : '');
   t.hidden = false;
   toastTimer = setTimeout(() => { t.hidden = true; }, 9000);
+}
+
+function grokPanel() {
+  const g = S.grok;
+  const key = h('p', { class: 'small' });
+  return h('section', { class: 'machines' }, h('h3', {}, 'Grok bot'),
+    h('p', { class: g.error ? 'small warn' : 'small muted' }, !g.enabled ? 'No webhook is set.' : g.error ? `Messages are not getting through: ${g.error}. They will be sent again.` : 'It is told when an agent needs you, and gets the rundown when a run ends.'),
+    h('p', { class: 'small' }, g.publicUrl ? ['To reply from Grok, add this MCP server to the bot: ', h('code', {}, `${g.publicUrl}/mcp`)] : 'To reply from Grok, open this page through your tunnel once so it learns its public address.'),
+    key, h('div', { class: 'row' },
+      h('button', { type: 'button', onclick: async () => { try { const k = await call('/api/grok'); fill(key, 'Header: ', h('code', { style: 'overflow-wrap:anywhere' }, `Authorization: Bearer ${k.key}`)); } catch (e) { toast(e.message); } } }, 'Show key'),
+      g.enabled && h('button', { type: 'button', onclick: async (e) => { e.target.disabled = true; try { await call('/api/grok/test', {}); toast('Test message sent'); } catch (err) { toast(err.message); } e.target.disabled = false; } }, 'Send a test')));
 }
 
 function machinesPanel(d) {
@@ -404,11 +429,13 @@ $('#open-settings').addEventListener('click', () => {
   const paused = h('input', { type: 'checkbox', checked: s.paused });
   fill(d, h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    try { await call('/api/settings', { maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked }); d.close(); await refresh(true); } catch (err) { toast(err.message); }
-  } }, h('h2', { style: 'font-size:18px' }, 'Settings'), num('s-max', 'Agents working at once', s.maxRunning), num('s-repo', 'Agents per project', s.maxPerRepo),
+    try { await call('/api/settings', { manager: $('#s-manager').value, maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked }); d.close(); await refresh(true); } catch (err) { toast(err.message); }
+  } }, h('h2', { style: 'font-size:18px' }, 'Settings'),
+  h('label', { class: 'field' }, h('span', {}, 'Approved issues are run by'), h('select', { id: 's-manager' }, h('option', { value: 'orchestrator', selected: s.manager === 'orchestrator' }, 'Neon Orchestrator'), h('option', { value: 'single', selected: s.manager === 'single' }, 'One thread each, no orchestrator'))),
+  num('s-max', 'Agents working at once', s.maxRunning), num('s-repo', 'Agents per project', s.maxPerRepo),
   h('p', { class: 'small muted' }, 'More than one per project means merges and deploys can collide.'),
   h('label', { class: 'row' }, paused, 'Pause: queue approvals but start nothing new'),
-  h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))), machinesPanel(d));
+  h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))), machinesPanel(d), grokPanel());
   d.showModal();
 });
 

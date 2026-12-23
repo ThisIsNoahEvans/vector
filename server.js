@@ -7,6 +7,9 @@ import { openDb, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, UNDO_MS } from './lib/jobs.js';
 import { createMachines } from './lib/machines.js';
+import { createOrchestrator } from './lib/orchestrator.js';
+import { createNotifier } from './lib/notify.js';
+import { createGrok } from './lib/grok.js';
 import { createMcp } from './lib/mcp.js';
 import { run } from './lib/run.js';
 import * as gh from './lib/github.js';
@@ -25,13 +28,22 @@ const onChange = () => { rev += 1; };
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
-const jobs = createJobs({ db, machines, onChange });
+const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (m) => orchestrator.tell(m) });
+const orchestrator = createOrchestrator({ db, jobs, onChange });
+// The address the tunnel serves, learned from the owner's own signed-in visits.
+const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
+const notifier = createNotifier({ db, jobs, publicUrl, onChange });
+const grok = createGrok({ db, jobs, notifier });
+const work = async () => { await orchestrator.assign(); jobs.pump(); };
 
 /* Access: this machine is trusted; anything else needs the key, kept as a cookie. */
 const keyFile = join(DATA, 'access-key');
 mkdirSync(DATA, { recursive: true, mode: 0o700 });
 if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(24).toString('base64url'), { mode: 0o600 });
 const key = readFileSync(keyFile, 'utf8').trim();
+const grokKeyFile = join(DATA, 'grok-key');
+if (!existsSync(grokKeyFile)) writeFileSync(grokKeyFile, randomBytes(32).toString('base64url'), { mode: 0o600 });
+const grokKey = readFileSync(grokKeyFile, 'utf8').trim();
 const digest = (s) => createHash('sha256').update(s).digest();
 const session = digest(`session:${key}`).toString('hex');
 const same = (a, b) => timingSafeEqual(digest(a), digest(b));
@@ -59,7 +71,8 @@ function state() {
     const { title, url } = JSON.parse(r.data);
     return { ...j, title, url };
   });
-  return { rev, issues, jobs: list, status: sync.status, settings: getSettings(db),
+  const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
+  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db),
     machines: machines.summary(), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
@@ -91,7 +104,7 @@ const api = {
       if (!r.open) throw new Error('This issue is closed');
       return jobs.approve(r.id, { pick: b.pick ?? null, note: text(b.note) });
     });
-    setTimeout(() => jobs.pump(), UNDO_MS + 100);
+    setTimeout(() => work().catch((e) => console.warn(e.message)), UNDO_MS + 100);
     return out;
   },
   'POST /api/close': (b) => {
@@ -119,11 +132,15 @@ const api = {
     return { ok: true };
   },
   'POST /api/later': (b) => each(b.ids, (r) => { db.prepare('UPDATE issues SET later = ? WHERE id = ?').run(b.later ? 1 : 0, r.id); }),
-  'POST /api/job': async (b) => { await jobs.act(b.id, b.action, text(b.message)); jobs.pump(); return { ok: true }; },
+  'POST /api/job': async (b) => { await jobs.act(b.id, b.action, text(b.message)); await work(); return { ok: true }; },
+  'POST /api/run': async (b) => { const out = await orchestrator.command(b); if (['ask', 'report'].includes(b.action)) notifier.soon(); return out; },
+  'POST /api/run/resume': () => { orchestrator.resume(); return { ok: true }; },
+  'GET /api/grok': () => ({ key: grokKey, url: publicUrl() && `${publicUrl()}/mcp` }),
+  'POST /api/grok/test': async () => { await notifier.test(); return { ok: true }; },
   'POST /api/t3/finish': async (b) => { await connectT3(new URL(text(b.url)).searchParams); return { ok: true }; },
   'POST /api/t3/disconnect': async () => { mcp.disconnect(); await machines.refresh({ full: true }); return { ok: true }; },
   'POST /api/sync': () => { db.prepare('UPDATE issues SET ai_tries = 0').run(); void sync.sync(); return { ok: true }; },
-  'POST /api/settings': (b) => { setSettings(db, b); onChange(); jobs.pump(); return getSettings(db); },
+  'POST /api/settings': (b) => { setSettings(db, b); onChange(); void work().catch((e) => console.warn(e.message)); return getSettings(db); },
 };
 
 async function connectT3(params) {
@@ -142,6 +159,17 @@ async function body(req) {
 
 const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Issue triage</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Issue triage</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
 
+async function fromGrok(req, path, send) {
+  if (req.method !== 'POST') return send(405, { error: 'Use POST' });
+  if (!same(req.headers.authorization ?? '', `Bearer ${grokKey}`)) { await new Promise((r) => setTimeout(r, 1000)); return send(401, { error: 'Wrong or missing key' }); }
+  try {
+    const m = await body(req);
+    if (path === '/hooks/answer') return send(200, await grok.answer(m));
+    const reply = await grok.rpc(m);
+    return reply ? send(200, reply) : send(202, '', 'text/plain');
+  } catch (e) { return send(400, { error: e.message }); }
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const send = (code, data, type = 'application/json') => {
@@ -154,6 +182,7 @@ async function handle(req, res) {
   if (!hostOk(req)) return send(421, { error: 'Unknown host' });
   if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
 
+  if (url.pathname === '/mcp' || url.pathname === '/hooks/answer') return fromGrok(req, url.pathname, send);
   if (url.pathname === '/login') {
     let given = url.searchParams.get('key');
     if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1000) break; } given = new URLSearchParams(s).get('key'); }
@@ -184,6 +213,10 @@ async function handle(req, res) {
     return res.end();
   }
 
+  if (isHttps(req) && signedIn(req) && publicUrl() !== `https://${req.headers.host}`) {
+    db.prepare("INSERT INTO settings VALUES ('publicUrl', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(`https://${req.headers.host}`);
+    onChange();
+  }
   const fn = api[`${req.method} ${path}`];
   if (!fn) return send(404, { error: 'Not found' });
   // A custom header cannot be sent cross-site without permission this server never gives.
@@ -200,5 +233,5 @@ for (const host of HOSTS) {
 const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };
 if (process.env.NO_BACKGROUND !== '1') {
   loop(() => sync.sync(), SYNC_EVERY);
-  loop(async () => { await machines.refresh(); await jobs.supervise(); jobs.pump(); }, 30_000);
+  loop(async () => { await machines.refresh(); await jobs.supervise(); await orchestrator.supervise(); jobs.pump(); await notifier.flush(); }, 30_000);
 }
