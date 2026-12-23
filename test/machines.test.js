@@ -33,6 +33,8 @@ test('a machine takes agents in steps, within its memory, its health and the lim
   assert.equal(at({}, { jobs: jobs(5, 0) }).room, 5);
   assert.equal(at({ memoryAvailableGb: 4.7 }).room, 2);
   for (const bad of [{ memoryAvailableGb: 3 }, { diskFreeGb: 9 }, { cpuUsedPercent: 95 }, { pressure: { memory: 'elevated' } }]) assert.equal(at(bad).room, 0);
+  assert.equal(at({ pressure: { io: 'elevated' } }).room, 1); // slowed, not stopped
+  assert.equal(at({ pressure: { io: 'critical' } }).room, 0);
   assert.match(at({}, { jobs: jobs(3, 0), limit: 3 }).why, /your limit of 3/);
   assert.equal(at({ memoryAvailableGb: 4.7 }, { limit: 40 }).room, 2); // a limit never adds room
 });
