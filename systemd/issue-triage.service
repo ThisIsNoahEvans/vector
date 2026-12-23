@@ -1,0 +1,16 @@
+[Unit]
+Description=Issue triage web app
+After=network-online.target t3code.service
+
+[Service]
+WorkingDirectory=%h/.t3/projects/issue-triage
+ExecStart=/usr/bin/node server.js
+Environment=PORT=4190
+Environment=HOSTS=127.0.0.1,10.45.1.88
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+UMask=0077
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,175 @@
+import http from 'node:http';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb, getSettings, setSettings } from './lib/db.js';
+import { createSync } from './lib/sync.js';
+import { createJobs, UNDO_MS } from './lib/jobs.js';
+import { route, pickable } from './lib/routing.js';
+import * as gh from './lib/github.js';
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const DATA = process.env.DATA_DIR || join(ROOT, 'data');
+const PORT = Number(process.env.PORT || 4190);
+const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
+const SYNC_EVERY = 10 * 60_000;
+
+const db = openDb(join(DATA, 'triage.sqlite'));
+let rev = Date.now();
+const onChange = () => { rev += 1; };
+const sync = createSync({ db, onChange });
+const jobs = createJobs({ db, onChange });
+
+/* Access: this machine is trusted; anything else needs the key, kept as a cookie. */
+const keyFile = join(DATA, 'access-key');
+mkdirSync(DATA, { recursive: true, mode: 0o700 });
+if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(24).toString('base64url'), { mode: 0o600 });
+const key = readFileSync(keyFile, 'utf8').trim();
+const digest = (s) => createHash('sha256').update(s).digest();
+const session = digest(`session:${key}`).toString('hex');
+const same = (a, b) => timingSafeEqual(digest(a), digest(b));
+const isLocal = (req) => ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress);
+const signedIn = (req) => isLocal(req) || same(req.headers.cookie?.match(/(?:^|; )triage=([^;]+)/)?.[1] ?? '', session);
+// Refusing unknown Host names stops another website reaching this server through DNS rebinding.
+const hostOk = (req) => [...HOSTS, 'localhost'].some((h) => req.headers.host === `${h}:${PORT}`);
+
+const row = (id) => {
+  const r = db.prepare('SELECT * FROM issues WHERE id = ?').get(String(id));
+  if (!r) throw new Error('No such issue');
+  return r;
+};
+
+function state() {
+  const issues = db.prepare('SELECT * FROM issues WHERE open = 1').all().map((r) => {
+    const { body, comments, ...d } = JSON.parse(r.data);
+    return { id: r.id, repo: r.repo, later: Boolean(r.later), ...d, ai: r.ai && JSON.parse(r.ai), aiError: r.ai_error };
+  });
+  const list = jobs.all().map((j) => {
+    const r = db.prepare('SELECT data FROM issues WHERE id = ?').get(j.issue_id);
+    const { title, url } = JSON.parse(r.data);
+    return { ...j, title, url };
+  });
+  return { rev, issues, jobs: list, status: sync.status, settings: getSettings(db) };
+}
+
+/** Run one action over many issues and report each failure instead of stopping at the first. */
+async function each(ids, fn) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200) throw new Error('Choose between 1 and 200 issues');
+  const failed = [];
+  for (const id of ids) {
+    try { await fn(row(id)); } catch (e) {
+      failed.push({ id, error: /UNIQUE/.test(e.message) ? 'Already approved' : e.message });
+    }
+  }
+  onChange();
+  return { ok: failed.length === 0, failed };
+}
+
+const text = (v, max = 20_000) => {
+  if (v == null) return '';
+  if (typeof v !== 'string' || v.length > max) throw new Error('Text is too long');
+  return v.trim();
+};
+
+const api = {
+  'GET /api/state': (_, q) => (Number(q.get('rev')) === rev ? { rev, unchanged: true } : state()),
+  'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
+  'GET /api/route': (_, q) => route(Number(q.get('c')), Number(q.get('stakes') || 0)),
+  'GET /api/models': () => pickable(),
+  'POST /api/approve': async (b) => {
+    const out = await each(b.ids, (r) => {
+      if (!r.open) throw new Error('This issue is closed');
+      return jobs.approve(r.id, { pick: b.pick ?? null, note: text(b.note) });
+    });
+    setTimeout(() => jobs.pump(sync.projects), UNDO_MS + 100);
+    return out;
+  },
+  'POST /api/close': (b) => {
+    const why = text(b.comment);
+    if (!gh.CLOSE_REASONS.includes(b.reason)) throw new Error('Unknown close reason');
+    if (b.reason === 'duplicate' && !Number.isInteger(b.duplicateOf)) throw new Error('Which issue is it a duplicate of?');
+    const body = [b.reason === 'duplicate' ? `Duplicate of #${b.duplicateOf}` : '', why].filter(Boolean).join('\n\n');
+    return each(b.ids, async (r) => {
+      if (jobs.all().some((j) => j.issue_id === r.id && ['starting', 'running', 'waiting'].includes(j.state))) throw new Error('An agent is working on this');
+      if (body) await gh.comment(r.repo, r.number, body);
+      await gh.closeIssue(r.repo, r.number, b.reason);
+      db.prepare('UPDATE issues SET open = 0 WHERE id = ?').run(r.id);
+      db.prepare("UPDATE jobs SET state = 'cancelled', ended_at = ? WHERE issue_id = ? AND state IN ('queued', 'needs_you')").run(Date.now(), r.id);
+    });
+  },
+  'POST /api/reopen': (b) => each(b.ids, async (r) => {
+    await gh.reopenIssue(r.repo, r.number);
+    db.prepare('UPDATE issues SET open = 1 WHERE id = ?').run(r.id);
+  }),
+  'POST /api/comment': async (b) => {
+    const r = row(b.id);
+    const body = text(b.body, 60_000);
+    if (!body) throw new Error('Write a comment first');
+    await gh.comment(r.repo, r.number, body);
+    return { ok: true };
+  },
+  'POST /api/later': (b) => each(b.ids, (r) => { db.prepare('UPDATE issues SET later = ? WHERE id = ?').run(b.later ? 1 : 0, r.id); }),
+  'POST /api/job': async (b) => { await jobs.act(b.id, b.action, text(b.message)); jobs.pump(sync.projects); return { ok: true }; },
+  'POST /api/sync': () => { db.prepare('UPDATE issues SET ai_tries = 0').run(); void sync.sync(); return { ok: true }; },
+  'POST /api/settings': (b) => { setSettings(db, b); onChange(); jobs.pump(sync.projects); return getSettings(db); },
+};
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const FILES = new Set(['/index.html', '/app.js', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
+
+async function body(req) {
+  let s = '';
+  for await (const chunk of req.setEncoding('utf8')) { s += chunk; if (s.length > 200_000) throw new Error('Request too large'); }
+  return JSON.parse(s || '{}');
+}
+
+const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Issue triage</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Issue triage</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const send = (code, data, type = 'application/json') => {
+    res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
+    res.end(type === 'application/json' ? JSON.stringify(data) : data);
+  };
+  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-content-type-options', 'nosniff');
+  if (!hostOk(req)) return send(421, { error: 'Unknown host' });
+  if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
+
+  if (url.pathname === '/login') {
+    let given = url.searchParams.get('key');
+    if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1000) break; } given = new URLSearchParams(s).get('key'); }
+    if (given && same(given, key)) {
+      res.writeHead(303, { location: '/', 'set-cookie': `triage=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+      return res.end();
+    }
+    if (given) await new Promise((r) => setTimeout(r, 1000));
+    return send(given ? 401 : 200, LOGIN, TYPES['.html']);
+  }
+  const path = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (path === '/style.css' || path.startsWith('/fonts/') || signedIn(req)) {
+    if (req.method === 'GET' && FILES.has(path)) return send(200, readFileSync(join(ROOT, 'public', path)), TYPES[extname(path)]);
+  } else if (!path.startsWith('/api/')) {
+    res.writeHead(303, { location: '/login' });
+    return res.end();
+  } else return send(401, { error: 'Sign in first' });
+
+  const fn = api[`${req.method} ${path}`];
+  if (!fn) return send(404, { error: 'Not found' });
+  // A custom header cannot be sent cross-site without permission this server never gives.
+  if (req.method === 'POST' && req.headers['x-triage'] !== '1') return send(403, { error: 'Missing request header' });
+  try { send(200, await fn(req.method === 'POST' ? await body(req) : null, url.searchParams)); } catch (e) { send(400, { error: e.message }); }
+}
+
+for (const host of HOSTS) {
+  http.createServer((req, res) => handle(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }))
+    .listen(PORT, host, () => console.log(`http://${host}:${PORT}`));
+}
+
+const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };
+if (process.env.NO_BACKGROUND !== '1') {
+  loop(() => sync.sync(), SYNC_EVERY);
+  loop(async () => { await jobs.supervise(); if (sync.projects.size) jobs.pump(sync.projects); }, 30_000);
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Issue triage</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Issue triage</h1>
+  <nav id="tabs" aria-label="Views"></nav>
+  <p id="status" role="status"></p>
+  <button id="refresh" type="button">Refresh</button>
+  <button id="open-settings" type="button">Settings</button>
+</header>
+<main id="main"></main>
+<div id="toast" role="status" hidden></div>
+<dialog id="settings"></dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
