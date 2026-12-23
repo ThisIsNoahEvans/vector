@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { rankMachines, remoteAccounts, createMachines } from '../lib/machines.js';
+import { createMcp } from '../lib/mcp.js';
+import { choose, resolvePick } from '../lib/routing.js';
+
+const machine = (over) => ({ id: over.id, label: over.id, reachable: true, os: 'linux', kind: 'desktop', accounts: [{}], running: 0, load: {}, projects: new Map([['a/b', { root: '/dev/b' }]]), ...over });
+const rank = (list, over) => rankMachines(list, { repo: 'A/b', ...over });
+
+test('only machines that answer and have the project qualify, with the reason shown', () => {
+  const r = rank([machine({ id: 'off', reachable: false }), machine({ id: 'empty', projects: new Map() }), machine({ id: 'signedout', accounts: [] }), machine({ id: 'good' })]);
+  assert.deepEqual(r.map((m) => [m.id, m.ok]), [['good', true], ['off', false], ['empty', false], ['signedout', false]]);
+  assert.equal(r.find((m) => m.id === 'empty').reasons[0], 'does not have this project');
+});
+test('an always-on machine beats a laptop until it is loaded', () => {
+  const laptop = machine({ id: 'laptop', kind: 'laptop' });
+  assert.equal(rank([laptop, machine({ id: 'pc' })])[0].id, 'pc');
+  const jobs = [1, 2, 3].map(() => ({ state: 'running', pick: { env: 'pc' } }));
+  assert.equal(rank([laptop, machine({ id: 'pc' })], { jobs })[0].id, 'laptop');
+  assert.equal(rank([laptop, machine({ id: 'pc', load: { memoryAvailableGb: 1 } })])[0].id, 'laptop');
+});
+test('work that needs Windows goes there when it can', () => {
+  const list = [machine({ id: 'pc' }), machine({ id: 'win', os: 'windows', kind: 'laptop' })];
+  assert.equal(rank(list, { needsOs: 'windows' })[0].id, 'win');
+  assert.match(rank([list[0]], { needsOs: 'windows' })[0].reasons.join(), /is not windows/);
+});
+test('remote accounts drop signed-out ones and borrow limits by name', () => {
+  const p = (id, name, ok) => ({ providerInstanceId: id, driverKind: 'claudeAgent', displayName: name, canRunChildTask: ok, models: [{ id: 'claude-opus-5-6', options: [{ id: 'ultracode', values: [true] }, { id: 'effort', values: ['low', 'high'], default: 'low' }] }] });
+  const got = remoteAccounts([p('claude2', 'Claude 2', true), p('x', 'Claude 1', false)], [{ driver: 'claudeAgent', label: 'Claude 2', weeklyUsedPct: 24 }]);
+  assert.equal(got.length, 1); assert.equal(got[0].weeklyUsedPct, 24);
+  assert.deepEqual(resolvePick(got, { account: 'claude2', model: 'claude-opus-5-6', effort: 'high' }).selection, { instanceId: 'claude2', model: 'claude-opus-5-6', options: { effort: 'high' } });
+});
+test('a machine with only weaker models is passed over, but a fixed machine is kept', async () => {
+  const e = { id: 'effort', values: ['medium', 'high'] };
+  const accs = { weak: [{ id: 'c', driver: 'claudeAgent', models: [{ id: 'claude-haiku-5-5', effort: e }] }], strong: [{ id: 'c', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: e }] }] };
+  const ranking = [{ id: 'weak', ok: true }, { id: 'strong', ok: true }, { id: 'none', ok: false, reasons: ['not answering'] }];
+  assert.equal((await choose(ranking, (id) => accs[id], { c: 9 })).env, 'strong');
+  assert.equal((await choose(ranking, (id) => accs[id], { c: 9, env: 'weak' })).weaker, true);
+  await assert.rejects(choose(ranking, (id) => accs[id], { c: 9, env: 'none' }), /not answering/);
+});
+
+test('sign-in, a forgotten session, a remote launch and an ended sign-in', async (t) => {
+  const seen = [];
+  let sessions = 0; let live = null; let allow = true; let challenge;
+  const srv = http.createServer(async (req, res) => {
+    let body = ''; for await (const c of req) body += c;
+    const json = (code, o, h = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(o)); };
+    if (req.url === '/oauth/mcp/register') return json(201, { client_id: 'cid' });
+    if (req.url === '/oauth/mcp/token') {
+      const f = new URLSearchParams(body);
+      return createHash('sha256').update(f.get('code_verifier')).digest('base64url') === challenge ? json(200, { access_token: 'tok', expires_in: 3600 }) : json(400, {});
+    }
+    if (!allow || req.headers.authorization !== 'Bearer tok') return json(401, {});
+    const m = JSON.parse(body);
+    if (m.method === 'initialize') { live = `s${++sessions}`; return json(200, { jsonrpc: '2.0', id: m.id, result: {} }, { 'mcp-session-id': live }); }
+    if (req.headers['mcp-session-id'] !== live) return json(404, {});
+    if (m.id === undefined) { res.writeHead(202); return res.end(); }
+    seen.push(m.params);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: '{"threadId":"mcp:t 1"}' }] } })}\n\n`);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => srv.close());
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const file = join(mkdtempSync(join(tmpdir(), 'triage-')), 'access.json');
+  const mcp = createMcp({ file });
+  assert.equal(mcp.connected(), false);
+  const url = new URL(await mcp.begin(base, 'http://127.0.0.1:1/t3/callback'));
+  challenge = url.searchParams.get('code_challenge');
+  await assert.rejects(mcp.finish(new URLSearchParams({ code: 'x', state: 'forged' })), /expired/);
+  await mcp.finish(new URLSearchParams({ code: 'x', state: url.searchParams.get('state') }));
+  assert.equal(createMcp({ file }).connected(), true);
+
+  const machines = createMachines({ mcp, onChange() {} });
+  const go = () => machines.start({ env: 'far', project: { projectId: 'p1' }, jobId: 7, title: 'T', prompt: 'P', base: 'main', branch: 'issue-1', pick: { selection: { instanceId: 'c', model: 'm' } } });
+  assert.equal((await go()).link, 'https://app.t3.codes/threads/far/mcp%3At%201');
+  assert.deepEqual(seen[0], { name: 't3_thread_launch', arguments: { environmentId: 'far', projectId: 'p1', title: 'T', message: 'P', modelSelection: { instanceId: 'c', model: 'm' }, runtimeMode: 'full-access',
+    workspaceStrategy: { type: 'worktree', baseRef: 'origin/main', branch: 'issue-1', startFromOrigin: true }, clientRequestId: 'issue-triage-7' } });
+  live = 'restarted'; // T3 restarted: the client must open a new session and ask once more
+  await go();
+  assert.equal(sessions, 2); assert.equal(seen.length, 2);
+  allow = false;
+  await assert.rejects(go(), /Connect again/);
+  assert.equal(mcp.connected(), false);
+});

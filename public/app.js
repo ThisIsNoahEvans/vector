@@ -30,7 +30,6 @@ const JOB_GROUPS = [['needs_you', 'Needs you'], ['running', 'Working'], ['waitin
 
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 let S = null;
-let models = [];
 let view = 'decide';
 let current = null;
 let order = [];
@@ -80,6 +79,7 @@ function drawFrame() {
   const st = S.status;
   const parts = [st.sorting ? `Sorting ${st.sorting} issues` : st.syncing ? 'Reading GitHub' : st.lastSync ? `Updated ${ago(st.lastSync)}` : 'Starting'];
   if (st.errors.length) parts.push(`${st.errors.length} repo${st.errors.length > 1 ? 's' : ''} could not be read`);
+  if (!S.t3.connected) parts.push('Only this PC is connected');
   if (S.settings.paused) parts.push('New agents paused');
   $('#status').textContent = parts.join('. ');
   $('#status').title = st.errors.join('\n');
@@ -222,46 +222,61 @@ function drawDetail() {
 }
 
 function approvePanel(i) {
-  const model = h('select', { id: 'model', disabled: true }, h('option', {}, 'Choosing a model'));
+  const machine = h('select', { id: 'machine', disabled: true }, h('option', {}, 'Choosing'));
+  const model = h('select', { id: 'model', disabled: true }, h('option', {}, 'Choosing'));
   const effort = h('select', { id: 'effort', disabled: true });
-  const why = h('p', { class: 'small muted' });
+  const why = h('p', { class: 'small muted', id: 'why' });
   const note = h('textarea', { id: 'note', placeholder: i.ai?.achievable === 'answer_first' ? 'Answer the question above' : 'Anything the agent should know (optional)' });
-  let best = null;
-  const find = () => { const [acc, m] = model.value.split('|'); return { acc, m, spec: models.find((x) => x.id === acc)?.models.find((x) => x.id === m) }; };
+  const mine = drawing;
+  let plan = null;
+  let env = null; // set only when the owner picks a machine
+  let ask = 0;
+  const best = () => plan?.choice?.ranked[0] ?? null;
+  const find = () => { const [acc, m] = model.value.split('|'); const account = plan.models.find((x) => x.id === acc); return { account, m, spec: account?.models.find((x) => x.id === m) }; };
   const fillEffort = (want) => {
     const e = find().spec?.effort;
     effort.replaceChildren(...(e?.values ?? []).map((v) => h('option', { value: v, selected: v === (want ?? e.default) }, v)));
     effort.disabled = !e;
   };
-  const changed = () => !best || model.value !== `${best.account}|${best.model}` || effort.value !== best.effort;
+  const changedModel = () => !best() || model.value !== `${best().account}|${best().model}` || effort.value !== best().effort;
   const explain = () => {
-    if (!best) return;
-    const acc = models.find((x) => x.id === find().acc);
-    const on = `On ${acc.label}, ${acc.weeklyUsedPct == null ? 'usage unknown' : `${Math.round(acc.weeklyUsedPct)}% of the week used`}. `;
-    fill(why, on, changed() ? 'Your choice. ' : `Suggested by your routing guide for difficulty ${i.ai?.c ?? 6} of 10.`,
-      changed() ? h('button', { type: 'button', class: 'plain', onclick: () => { model.value = `${best.account}|${best.model}`; fillEffort(best.effort); explain(); } }, 'Use the suggestion') : '');
+    const m = plan.machines.find((x) => x.id === plan.choice.env);
+    const { account } = find();
+    fill(why, `${m.label} ${env ? 'is your choice' : 'was picked'}: ${m.reasons.join(', ')}. `,
+      account ? `${account.label} has ${account.weeklyUsedPct == null ? 'unknown usage' : `used ${Math.round(account.weeklyUsedPct)}% of its week`}. ` : '',
+      changedModel() ? 'The model is your choice. ' : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
+      plan.choice.weaker && 'Stronger models are out of quota, so it may struggle. ',
+      (env || changedModel()) && best() && h('button', { type: 'button', class: 'plain', onclick: () => { env = null; void load(); } }, 'Use the suggestions'));
   };
-  const mine = drawing;
-  (async () => {
+  async function load() {
+    const turn = ++ask;
+    machine.disabled = model.disabled = effort.disabled = true;
     try {
-      const [r, m] = await Promise.all([call(`/api/route?c=${i.ai?.c ?? 6}&stakes=${i.ai?.complexity.stakes ?? 0}`), call('/api/models')]);
-      if (mine !== drawing) return;
-      models = m; best = r.ranked[0] ?? null;
-      model.replaceChildren(...models.map((a) => h('optgroup', { label: `${a.label}${a.weeklyUsedPct == null ? ', usage unknown' : `, ${Math.round(a.weeklyUsedPct)}% of week used`}` }, a.models.map((x) => h('option', { value: `${a.id}|${x.id}` }, x.name)))));
-      if (best) model.value = `${best.account}|${best.model}`;
-      fillEffort(best?.effort); model.disabled = false; explain();
-      if (!best) why.textContent = 'Every suggested account is out of quota. Pick one yourself.';
-      if (r.weaker) why.append(' Stronger models are out of quota, so this may struggle.');
-    } catch (e) { if (mine === drawing) why.textContent = `Could not load models: ${e.message}`; }
-  })();
+      const p = await call(`/api/plan?id=${encodeURIComponent(i.id)}${env ? `&env=${env}` : ''}`);
+      if (mine !== drawing || turn !== ask) return;
+      plan = p;
+      machine.replaceChildren(...p.machines.map((m, n) => h('option', { value: m.id, disabled: !m.ok, selected: m.id === (p.choice?.env ?? env) }, m.ok ? `${m.label}${n === 0 ? ' (suggested)' : ''}` : `${m.label}, ${m.reasons[0]}`)));
+      machine.disabled = !p.machines.some((m) => m.ok);
+      if (!p.choice) { fill(model, h('option', {}, 'None available')); why.textContent = p.error; return; }
+      model.replaceChildren(...p.models.map((a) => h('optgroup', { label: `${a.label}${a.weeklyUsedPct == null ? ', usage unknown' : `, ${Math.round(a.weeklyUsedPct)}% of week used`}` }, a.models.map((x) => h('option', { value: `${a.id}|${x.id}` }, x.name)))));
+      if (best()) model.value = `${best().account}|${best().model}`;
+      fillEffort(best()?.effort); model.disabled = false; explain();
+      if (!best()) why.textContent = 'Every suggested account is out of quota. Pick one yourself.';
+    } catch (e) { if (mine === drawing && turn === ask) why.textContent = `Could not load machines and models: ${e.message}`; }
+  }
+  machine.addEventListener('change', () => { env = machine.value; void load(); });
   model.addEventListener('change', () => { fillEffort(); explain(); });
   effort.addEventListener('change', explain);
+  void load();
   const submit = () => {
-    if (model.disabled) return toast('Still choosing a model');
-    const { acc, m } = find();
-    void approve([i.id], changed() ? { account: acc, model: m, effort: effort.disabled ? null : effort.value } : null, note.value);
+    if (model.disabled) return toast(plan && !plan.choice ? plan.error : 'Still choosing a machine and model');
+    const { account, m } = find();
+    // Anything left on its suggestion is decided again when the thread starts, from live load and quotas.
+    const pick = changedModel() ? { env: plan.choice.env, account: account.id, model: m, effort: effort.disabled ? null : effort.value } : env ? { env } : null;
+    void approve([i.id], pick, note.value);
   };
   return h('section', { class: 'panel', id: 'approve' },
+    h('label', { class: 'field' }, h('span', {}, 'Machine'), machine),
     h('div', { class: 'fields' }, h('label', { class: 'field' }, h('span', {}, 'Model'), model), h('label', { class: 'field' }, h('span', {}, 'Effort'), effort)), why,
     h('label', { class: 'field' }, h('span', {}, 'Note for the agent'), note),
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-approve', onclick: submit }, 'Approve, build and deploy'),
@@ -319,7 +334,7 @@ function drawBulk(box, ids) {
   const ask = list.filter((i) => i.ai?.achievable === 'answer_first').length;
   const care = list.filter((i) => i.ai?.risks.length).length;
   fill(box, h('h2', {}, `${ids.length} selected`), h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
-    h('section', { class: 'panel' }, h('p', {}, `Each gets the model your routing guide suggests when it starts. ${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
+    h('section', { class: 'panel' }, h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
       care > 0 && h('p', { class: 'warn' }, `${care} of these carr${care === 1 ? 'ies' : 'y'} a risk, such as live data or permissions.`),
       h('div', { class: 'row' }, h('button', { class: 'primary', type: 'button', onclick: () => approve(ids, null, '') }, `Approve ${ids.length}, build and deploy`), h('button', { type: 'button', onclick: () => later(ids, view !== 'later') }, view === 'later' ? 'Back to Decide' : 'Later'))),
@@ -349,7 +364,7 @@ function job(j, typed) {
   const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: 'Reply, or leave empty to say carry on', value: typed.get(`r${j.id}`) ?? '' });
   const at = j.ended_at ?? j.started_at ?? j.created_at;
   return h('div', { class: 'job' },
-    h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${j.pick ? `${j.pick.model}${j.pick.effort ? ` ${j.pick.effort}` : ''}` : 'model chosen at start'}, ${ago(at)}`),
+    h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${j.pick?.env ? `on ${j.pick.label ?? S.machines.find((m) => m.id === j.pick.env)?.label ?? 'another machine'}, ` : ''}${j.pick?.model ? `${j.pick.model}${j.pick.effort ? ` ${j.pick.effort}` : ''}` : 'model chosen at start'}, ${ago(at)}`),
       (j.detail || j.state === 'starting') && h('p', { class: j.state === 'needs_you' ? 'warn' : 'muted' }, j.detail ?? 'Starting its thread')),
     h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), j.state === 'needs_you' && !j.thread_id && b('Try again', () => act('retry')), ['queued', 'needs_you'].includes(j.state) && b(j.state === 'queued' ? 'Withdraw' : 'Back to Decide', () => act('cancel'))),
     j.state === 'needs_you' && j.thread_id && h('form', { onsubmit: (e) => { e.preventDefault(); void act('send', reply.value); } }, reply, h('button', {}, 'Send to agent')));
@@ -365,19 +380,35 @@ function toast(msg, undo) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 9000);
 }
 
+function machinesPanel(d) {
+  const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const line = (m) => h('li', {}, h('b', {}, m.label), h('span', { class: m.reachable ? 'muted' : 'warn' },
+    m.reachable ? ` ${m.projects} project${m.projects === 1 ? '' : 's'}${m.running == null ? '' : `, ${m.running} running`}${m.load?.memoryAvailableGb == null ? '' : `, ${Math.round(m.load.memoryAvailableGb)} GB memory free`}` : ` ${m.error ?? 'not answering'}`));
+  const days = Math.ceil((S.t3.expiresAt - Date.now()) / 864e5);
+  const paste = h('input', { type: 'url', placeholder: 'http://127.0.0.1:4190/t3/callback?...' });
+  const act = async (path, body, msg) => { try { await call(path, body); d.close(); toast(msg); await refresh(true); } catch (e) { toast(e.message); } };
+  return h('section', { class: 'machines' }, h('h3', {}, 'Machines'), h('ul', {}, S.machines.map(line)),
+    S.t3.connected
+      ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, `Connected to T3 for ${days} more day${days === 1 ? '' : 's'}.`), h('button', { type: 'button', onclick: () => act('/api/t3/disconnect', {}, 'Disconnected') }, 'Disconnect'))
+      : [h('p', { class: 'small muted' }, 'Connect to T3 once so approved issues can also run on your other linked machines.'),
+        h('p', {}, h('a', { href: '/t3/connect', target: local ? null : '_blank', rel: 'noopener' }, 'Connect to T3')),
+        !local && h('form', { onsubmit: (e) => { e.preventDefault(); void act('/api/t3/finish', { url: paste.value }, 'Connected. Reading your other machines.'); } },
+          h('label', { class: 'field' }, h('span', {}, 'After approving, the page will not load. Paste its address here'), paste), h('button', {}, 'Finish connecting'))]);
+}
+
 $('#refresh').addEventListener('click', () => call('/api/sync', {}).then(() => refresh(true)).catch((e) => toast(e.message)));
 $('#open-settings').addEventListener('click', () => {
   const d = $('#settings');
   const s = S.settings;
   const num = (id, label, v) => h('label', { class: 'field' }, h('span', {}, label), h('input', { id, type: 'number', min: '1', max: '20', value: String(v), required: true }));
   const paused = h('input', { type: 'checkbox', checked: s.paused });
-  d.replaceChildren(h('form', { onsubmit: async (e) => {
+  fill(d, h('form', { onsubmit: async (e) => {
     e.preventDefault();
     try { await call('/api/settings', { maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked }); d.close(); await refresh(true); } catch (err) { toast(err.message); }
   } }, h('h2', { style: 'font-size:18px' }, 'Settings'), num('s-max', 'Agents working at once', s.maxRunning), num('s-repo', 'Agents per project', s.maxPerRepo),
   h('p', { class: 'small muted' }, 'More than one per project means merges and deploys can collide.'),
   h('label', { class: 'row' }, paused, 'Pause: queue approvals but start nothing new'),
-  h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))));
+  h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))), machinesPanel(d));
   d.showModal();
 });
 

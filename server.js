@@ -6,20 +6,25 @@ import { fileURLToPath } from 'node:url';
 import { openDb, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, UNDO_MS } from './lib/jobs.js';
-import { route, pickable } from './lib/routing.js';
+import { createMachines } from './lib/machines.js';
+import { createMcp } from './lib/mcp.js';
+import { run } from './lib/run.js';
 import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || join(ROOT, 'data');
 const PORT = Number(process.env.PORT || 4190);
 const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
+const T3_LOCAL = process.env.T3_URL || 'http://127.0.0.1:3773';
 const SYNC_EVERY = 10 * 60_000;
 
 const db = openDb(join(DATA, 'triage.sqlite'));
 let rev = Date.now();
 const onChange = () => { rev += 1; };
-const sync = createSync({ db, onChange });
-const jobs = createJobs({ db, onChange });
+const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
+const machines = createMachines({ mcp, onChange });
+const sync = createSync({ db, machines, onChange });
+const jobs = createJobs({ db, machines, onChange });
 
 /* Access: this machine is trusted; anything else needs the key, kept as a cookie. */
 const keyFile = join(DATA, 'access-key');
@@ -50,7 +55,8 @@ function state() {
     const { title, url } = JSON.parse(r.data);
     return { ...j, title, url };
   });
-  return { rev, issues, jobs: list, status: sync.status, settings: getSettings(db) };
+  return { rev, issues, jobs: list, status: sync.status, settings: getSettings(db),
+    machines: machines.summary(), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
 /** Run one action over many issues and report each failure instead of stopping at the first. */
@@ -75,14 +81,13 @@ const text = (v, max = 20_000) => {
 const api = {
   'GET /api/state': (_, q) => (Number(q.get('rev')) === rev ? { rev, unchanged: true } : state()),
   'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
-  'GET /api/route': (_, q) => route(Number(q.get('c')), Number(q.get('stakes') || 0)),
-  'GET /api/models': () => pickable(),
+  'GET /api/plan': (_, q) => jobs.plan(row(q.get('id')).id, q.get('env') || undefined),
   'POST /api/approve': async (b) => {
     const out = await each(b.ids, (r) => {
       if (!r.open) throw new Error('This issue is closed');
       return jobs.approve(r.id, { pick: b.pick ?? null, note: text(b.note) });
     });
-    setTimeout(() => jobs.pump(sync.projects), UNDO_MS + 100);
+    setTimeout(() => jobs.pump(), UNDO_MS + 100);
     return out;
   },
   'POST /api/close': (b) => {
@@ -110,10 +115,17 @@ const api = {
     return { ok: true };
   },
   'POST /api/later': (b) => each(b.ids, (r) => { db.prepare('UPDATE issues SET later = ? WHERE id = ?').run(b.later ? 1 : 0, r.id); }),
-  'POST /api/job': async (b) => { await jobs.act(b.id, b.action, text(b.message)); jobs.pump(sync.projects); return { ok: true }; },
+  'POST /api/job': async (b) => { await jobs.act(b.id, b.action, text(b.message)); jobs.pump(); return { ok: true }; },
+  'POST /api/t3/finish': async (b) => { await connectT3(new URL(text(b.url)).searchParams); return { ok: true }; },
+  'POST /api/t3/disconnect': async () => { mcp.disconnect(); await machines.refresh({ full: true }); return { ok: true }; },
   'POST /api/sync': () => { db.prepare('UPDATE issues SET ai_tries = 0').run(); void sync.sync(); return { ok: true }; },
-  'POST /api/settings': (b) => { setSettings(db, b); onChange(); jobs.pump(sync.projects); return getSettings(db); },
+  'POST /api/settings': (b) => { setSettings(db, b); onChange(); jobs.pump(); return getSettings(db); },
 };
+
+async function connectT3(params) {
+  await mcp.finish(params);
+  void sync.sync(); // reads the other machines, and any repos only they have
+}
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const FILES = new Set(['/index.html', '/app.js', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
@@ -156,6 +168,18 @@ async function handle(req, res) {
     return res.end();
   } else return send(401, { error: 'Sign in first' });
 
+  if (path === '/t3/connect' && req.method === 'GET') {
+    // T3 only sends sign-ins back to a localhost address. From another device that page will not load, and its address is pasted into Settings.
+    const base = isLocal(req) ? T3_LOCAL : (await run('t3', ['mcp', 'url'])).trim().replace(/\/mcp$/, '');
+    res.writeHead(303, { location: await mcp.begin(base, `http://127.0.0.1:${PORT}/t3/callback`) });
+    return res.end();
+  }
+  if (path === '/t3/callback' && req.method === 'GET') {
+    try { await connectT3(url.searchParams); } catch (e) { return send(400, `<!doctype html><meta charset="utf-8"><title>Issue triage</title><p>${e.message.replace(/[<&]/g, '')} <a href="/">Back to Issue triage</a>`, TYPES['.html']); }
+    res.writeHead(303, { location: '/' });
+    return res.end();
+  }
+
   const fn = api[`${req.method} ${path}`];
   if (!fn) return send(404, { error: 'Not found' });
   // A custom header cannot be sent cross-site without permission this server never gives.
@@ -172,5 +196,5 @@ for (const host of HOSTS) {
 const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };
 if (process.env.NO_BACKGROUND !== '1') {
   loop(() => sync.sync(), SYNC_EVERY);
-  loop(async () => { await jobs.supervise(); if (sync.projects.size) jobs.pump(sync.projects); }, 30_000);
+  loop(async () => { await machines.refresh(); await jobs.supervise(); jobs.pump(); }, 30_000);
 }

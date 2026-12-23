@@ -117,6 +117,11 @@ main { min-height: 0; }
 dialog { width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: grid; gap: 14px; }
+.machines { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+.machines h3 { font-size: 15px; }
+.machines ul { margin: 0; padding: 0; list-style: none; }
+.machines li { padding: 5px 0; }
+.machines b { font-weight: 550; }
 .login { width: min(360px, calc(100vw - 32px)); margin: 18vh auto 0; display: grid; gap: 10px; }
 
 @media (max-width: 1100px) {
