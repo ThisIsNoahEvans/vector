@@ -16,6 +16,7 @@ const DATA = process.env.DATA_DIR || join(ROOT, 'data');
 const PORT = Number(process.env.PORT || 4190);
 const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
 const T3_LOCAL = process.env.T3_URL || 'http://127.0.0.1:3773';
+const PROXIES = (process.env.PROXIES || '').split(',').map((h) => h.trim()).filter(Boolean);
 const SYNC_EVERY = 10 * 60_000;
 
 const db = openDb(join(DATA, 'triage.sqlite'));
@@ -37,7 +38,10 @@ const same = (a, b) => timingSafeEqual(digest(a), digest(b));
 const isLocal = (req) => ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress);
 const signedIn = (req) => isLocal(req) || same(req.headers.cookie?.match(/(?:^|; )triage=([^;]+)/)?.[1] ?? '', session);
 // Refusing unknown Host names stops another website reaching this server through DNS rebinding.
-const hostOk = (req) => [...HOSTS, 'localhost'].some((h) => req.headers.host === `${h}:${PORT}`);
+// A listed proxy (the Cloudflare tunnel) passes on its own public name, and its visitors still need the key.
+const viaProxy = (req) => PROXIES.includes(req.socket.remoteAddress.replace(/^::ffff:/, ''));
+const isHttps = (req) => viaProxy(req) && req.headers['x-forwarded-proto'] === 'https';
+const hostOk = (req) => viaProxy(req) || [...HOSTS, 'localhost'].some((h) => req.headers.host === `${h}:${PORT}`);
 
 const row = (id) => {
   const r = db.prepare('SELECT * FROM issues WHERE id = ?').get(String(id));
@@ -148,13 +152,13 @@ async function handle(req, res) {
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
   if (!hostOk(req)) return send(421, { error: 'Unknown host' });
-  if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
+  if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
 
   if (url.pathname === '/login') {
     let given = url.searchParams.get('key');
     if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1000) break; } given = new URLSearchParams(s).get('key'); }
     if (given && same(given, key)) {
-      res.writeHead(303, { location: '/', 'set-cookie': `triage=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+      res.writeHead(303, { location: '/', 'set-cookie': `triage=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${isHttps(req) ? '; Secure' : ''}` });
       return res.end();
     }
     if (given) await new Promise((r) => setTimeout(r, 1000));

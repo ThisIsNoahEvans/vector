@@ -19,4 +19,6 @@ A local web page for deciding what happens to open GitHub issues across every T3
 
 Open http://127.0.0.1:4190 on this PC. Other machines need the key in `data/access-key`. The LAN address is plain HTTP and is set by `HOSTS` in the unit file.
 
+`PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors still need the key.
+
 State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
