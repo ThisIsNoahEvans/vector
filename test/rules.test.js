@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextState } from '../lib/jobs.js';
 import { readMarker, workerPrompt } from '../lib/prompt.js';
-import { allowed, route } from '../lib/routing.js';
+import { allowed, pickable, route } from '../lib/routing.js';
+import { run } from '../lib/run.js';
 import { fromCache, onPaceToRunOut } from '../lib/usage.js';
 import { openDb, setSettings, getSettings } from '../lib/db.js';
 
@@ -45,6 +46,16 @@ test('routing follows the guide: newest only, own provider only, Carbon never', 
   assert.equal((await route([acc('g', 'antigravity', ['gemini-4-carbon'])], 6)).ranked.length, 0);
   assert.equal(allowed('antigravity', 'gemini-4-carbon'), false);
   assert.equal(allowed('cursor', 'grok-4.7'), false);
+});
+test('models the owner has ruled out are never suggested or offered', async () => {
+  const gpt = ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'];
+  const claude = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-opus-5', 'claude-opus-4-8', 'claude-haiku-5-5', 'claude-haiku-6', 'claude-haiku-4-5'];
+  const accs = [acc('x', 'codex', gpt), acc('c', 'claudeAgent', claude), acc('k', 'cursor', ['default', 'grok-4.7', 'claude-opus-5-5'])];
+  assert.deepEqual(pickable(accs).map((a) => a.models.map((x) => x.id)), [['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol'], ['claude-opus-5-6', 'claude-sonnet-5-6'], ['grok-4.7']]);
+  for (const c of [1, 4, 6, 9]) for (const r of (await route(accs, c)).ranked) assert.ok(['gpt-6.3-astra', 'gpt-6.2-sol', 'claude-opus-5-6', 'claude-sonnet-5-6'].includes(r.model), r.model);
+  // score.py applies the same rules without the app's own filter.
+  const raw = JSON.parse(await run('python3', [`${process.env.HOME}/.agents/skills/model-routing-guide/score.py`, '--allow-weaker', '--escalate'], { input: JSON.stringify({ complexity: 1, accounts: accs.slice(0, 2).map((a) => ({ ...a, models: a.models.map((x) => ({ id: x.id, efforts: x.effort.values })) })) }) }));
+  assert.deepEqual(raw.ranked.map((r) => r.model).sort(), ['claude-opus-5-6', 'claude-sonnet-5-6', 'gpt-6.2-sol', 'gpt-6.3-astra']);
 });
 test('quota about to be lost is used first, and a batch is shared out', async () => {
   const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();

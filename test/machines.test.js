@@ -57,7 +57,7 @@ test('remote accounts drop signed-out ones and borrow limits by name', () => {
 });
 test('a machine with only weaker models is passed over, but a fixed machine is kept', async () => {
   const e = { id: 'effort', values: ['medium', 'high'] };
-  const accs = { weak: [{ id: 'c', driver: 'claudeAgent', models: [{ id: 'claude-haiku-5-5', effort: e }] }], strong: [{ id: 'c', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: e }] }] };
+  const accs = { weak: [{ id: 'c', driver: 'claudeAgent', models: [{ id: 'claude-sonnet-5-6', effort: e }] }], strong: [{ id: 'c', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: e }] }] };
   const ranking = [{ id: 'weak', ok: true }, { id: 'strong', ok: true }, { id: 'none', ok: false, reasons: ['not answering'] }];
   assert.equal((await choose(ranking, (id) => accs[id], { c: 9 })).env, 'strong');
   assert.equal((await choose(ranking, (id) => accs[id], { c: 9, env: 'weak' })).weaker, true);
