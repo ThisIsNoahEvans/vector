@@ -73,6 +73,18 @@ test('work that needs Windows goes there when it can', () => {
   assert.equal(wrong.ok, false);
   assert.match(wrong.reasons.join(), /requires Windows/);
 });
+test('MacBook Pro (2) is a backup even when idle, and takes work when the main Mac cannot', () => {
+  const main = machine({ id: 'main', label: 'MacBook Pro', os: 'macos', kind: 'laptop' });
+  const spare = machine({ id: 'spare', label: 'My MacBook Pro (2)', os: 'macos', kind: 'laptop' });
+  const list = [spare, main, machine({ id: 'pc' })];
+  const jobs = [{ state: 'running', pick: { env: 'main' } }];
+  const options = { jobs, needsOs: 'macos' };
+  assert.equal(rank(list, options)[0].id, 'main');
+  assert.equal(rank(list, { ...options, limits: { main: 1 } })[0].id, 'spare');
+  main.reachable = false;
+  assert.equal(rank(list, options)[0].id, 'spare');
+  assert.equal(rank(list)[0].id, 'pc');
+});
 test('remote accounts drop signed-out ones and borrow limits by name', () => {
   const p = (id, name, ok) => ({ providerInstanceId: id, driverKind: 'claudeAgent', displayName: name, canRunChildTask: ok, models: [{ id: 'claude-opus-5-6', options: [{ id: 'ultracode', values: [true] }, { id: 'effort', values: ['low', 'high'], default: 'low' }] }] });
   const got = remoteAccounts([p('claude2', 'Claude 2', true), p('x', 'Claude 1', false)], [{ driver: 'claudeAgent', label: 'Claude 2', weeklyUsedPct: 24 }]);
