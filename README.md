@@ -13,6 +13,8 @@ A local web page for deciding what happens to open GitHub issues across every T3
 - Close, comment and reopen act on GitHub straight away. "Later" is stored only here.
 - In one-thread mode, threads that stop early are reminded up to three times, then listed under "Needs you".
 
+Each machine takes as many agents as its free memory, processor and disk allow (`capacity` in `lib/machines.js`), a few at a time so each batch shows in the readings before the next. Settings holds the total, per-project and optional per-machine limits.
+
 ## Grok bot
 
 Questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.

@@ -29,7 +29,7 @@ const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
 const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (m) => orchestrator.tell(m) });
-const orchestrator = createOrchestrator({ db, jobs, onChange });
+const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
 const notifier = createNotifier({ db, jobs, publicUrl, onChange });
@@ -73,7 +73,7 @@ function state() {
   });
   const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
   return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db),
-    machines: machines.summary(), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
+    machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
 /** Run one action over many issues and report each failure instead of stopping at the first. */

@@ -69,6 +69,9 @@ test('one live job per issue, and settings are validated', () => {
   add('cancelled'); add('queued');
   assert.throws(() => add('queued'), /UNIQUE/);
   assert.throws(() => setSettings(db, { maxRunning: 0 }));
-  setSettings(db, { maxRunning: 2 });
+  assert.throws(() => setSettings(db, { maxRunning: 51 }));
+  assert.throws(() => setSettings(db, { machineLimits: { pc: 0 } }));
+  setSettings(db, { maxRunning: 2, machineLimits: { pc: 3, mac: null } });
+  assert.deepEqual(getSettings(db).machineLimits, { pc: 3 });
   assert.equal(getSettings(db).maxRunning, 2);
 });

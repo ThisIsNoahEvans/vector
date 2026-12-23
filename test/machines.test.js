@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { rankMachines, remoteAccounts, createMachines } from '../lib/machines.js';
+import { capacity, rankMachines, remoteAccounts, createMachines } from '../lib/machines.js';
 import { createMcp } from '../lib/mcp.js';
 import { choose, resolvePick } from '../lib/routing.js';
 
@@ -23,6 +23,24 @@ test('an always-on machine beats a laptop until it is loaded', () => {
   const jobs = [1, 2, 3].map(() => ({ state: 'running', pick: { env: 'pc' } }));
   assert.equal(rank([laptop, machine({ id: 'pc' })], { jobs })[0].id, 'laptop');
   assert.equal(rank([laptop, machine({ id: 'pc', load: { memoryAvailableGb: 1 } })])[0].id, 'laptop');
+});
+test('a machine takes agents in steps, within its memory, its health and the limit set for it', () => {
+  const load = { memoryAvailableGb: 16, memoryTotalGb: 32, diskFreeGb: 50, cpuUsedPercent: 10, pressure: { memory: 'none', disk: 'elevated' } };
+  const at = (over, opts) => capacity(machine({ id: 'pc', load: { ...load, ...over } }), opts);
+  const jobs = (n, started_at) => Array.from({ length: n }, () => ({ state: 'running', started_at, pick: { env: 'pc' } }));
+  assert.deepEqual([at({}).room, at({}).ceiling], [5, 17]);
+  assert.equal(at({}, { jobs: jobs(5, Date.now()) }).room, 0); // settling
+  assert.equal(at({}, { jobs: jobs(5, 0) }).room, 5);
+  assert.equal(at({ memoryAvailableGb: 4.7 }).room, 2);
+  for (const bad of [{ memoryAvailableGb: 3 }, { diskFreeGb: 9 }, { cpuUsedPercent: 95 }, { pressure: { memory: 'elevated' } }]) assert.equal(at(bad).room, 0);
+  assert.match(at({}, { jobs: jobs(3, 0), limit: 3 }).why, /your limit of 3/);
+  assert.equal(at({ memoryAvailableGb: 4.7 }, { limit: 40 }).room, 2); // a limit never adds room
+});
+test('work moves to another machine when the best one is full, unless it needs that one', () => {
+  const full = { memoryAvailableGb: 6, memoryTotalGb: 32, diskFreeGb: 5 };
+  const list = [machine({ id: 'pc', load: full }), machine({ id: 'mac', kind: 'laptop', os: 'macos' })];
+  assert.equal(rank(list)[0].id, 'mac');
+  assert.equal(rank(list, { needsOs: 'linux' })[0].id, 'pc');
 });
 test('work that needs Windows goes there when it can', () => {
   const list = [machine({ id: 'pc' }), machine({ id: 'win', os: 'windows', kind: 'laptop' })];

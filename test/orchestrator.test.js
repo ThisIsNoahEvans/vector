@@ -72,3 +72,7 @@ test('a question reaches Grok once, is retried after a failure, and only an answ
   assert.equal((await grok.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'constructor' } })).error.code, -32602);
   assert.equal(await grok.rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
 });
+test('an idle orchestrator is woken sooner when a queued issue could start', () => {
+  const at = (ready) => nextStep({ run: { thread_id: 't', starts: 1, last_tick: now - 11 * 60_000 }, status: 'completed', jobs: [{ state: 'queued' }], now, ready });
+  assert.equal(at(true), 'tick'); assert.equal(at(false), 'wait');
+});

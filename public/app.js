@@ -408,7 +408,7 @@ function grokPanel() {
 function machinesPanel(d) {
   const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
   const line = (m) => h('li', {}, h('b', {}, m.label), h('span', { class: m.reachable ? 'muted' : 'warn' },
-    m.reachable ? ` ${m.projects} project${m.projects === 1 ? '' : 's'}${m.running == null ? '' : `, ${m.running} running`}${m.load?.memoryAvailableGb == null ? '' : `, ${Math.round(m.load.memoryAvailableGb)} GB memory free`}` : ` ${m.error ?? 'not answering'}`));
+    m.reachable ? ` ${m.projects} project${m.projects === 1 ? '' : 's'}${m.running == null ? '' : `, ${m.running} running`}${m.load?.memoryAvailableGb == null ? '' : `, ${Math.round(m.load.memoryAvailableGb)} GB memory free`}, ${m.room.room ? `room for ${m.room.ceiling - m.room.running} more` : `starting nothing new: ${m.room.why}`}` : ` ${m.error ?? 'not answering'}`));
   const days = Math.ceil((S.t3.expiresAt - Date.now()) / 864e5);
   const paste = h('input', { type: 'url', placeholder: 'http://127.0.0.1:4190/t3/callback?...' });
   const act = async (path, body, msg) => { try { await call(path, body); d.close(); toast(msg); await refresh(true); } catch (e) { toast(e.message); } };
@@ -425,15 +425,18 @@ $('#refresh').addEventListener('click', () => call('/api/sync', {}).then(() => r
 $('#open-settings').addEventListener('click', () => {
   const d = $('#settings');
   const s = S.settings;
-  const num = (id, label, v) => h('label', { class: 'field' }, h('span', {}, label), h('input', { id, type: 'number', min: '1', max: '20', value: String(v), required: true }));
+  const num = (id, label, v, auto) => h('label', { class: 'field' }, h('span', {}, label), h('input', { id, type: 'number', min: '1', max: '50', value: String(v ?? ''), required: !auto, placeholder: auto ?? '' }));
+  const limitOf = (m) => { const v = $(`#s-m-${m.id}`).value; return [m.id, v ? Number(v) : null]; };
   const paused = h('input', { type: 'checkbox', checked: s.paused });
   fill(d, h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    try { await call('/api/settings', { manager: $('#s-manager').value, maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked }); d.close(); await refresh(true); } catch (err) { toast(err.message); }
+    try { await call('/api/settings', { manager: $('#s-manager').value, maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked, machineLimits: { ...s.machineLimits, ...Object.fromEntries(S.machines.map(limitOf)) } }); d.close(); await refresh(true); } catch (err) { toast(err.message); }
   } }, h('h2', { style: 'font-size:18px' }, 'Settings'),
   h('label', { class: 'field' }, h('span', {}, 'Approved issues are run by'), h('select', { id: 's-manager' }, h('option', { value: 'orchestrator', selected: s.manager === 'orchestrator' }, 'Neon Orchestrator'), h('option', { value: 'single', selected: s.manager === 'single' }, 'One thread each, no orchestrator'))),
   num('s-max', 'Agents working at once', s.maxRunning), num('s-repo', 'Agents per project', s.maxPerRepo),
   h('p', { class: 'small muted' }, 'More than one per project means merges and deploys can collide.'),
+  S.machines.map((m) => num(`s-m-${m.id}`, `Most at once on ${m.label}`, s.machineLimits[m.id], 'Automatic')),
+  h('p', { class: 'small muted' }, 'Automatic starts more while memory, processor and disk allow, and holds back when they are short. A number here is an upper limit on top of that.'),
   h('label', { class: 'row' }, paused, 'Pause: queue approvals but start nothing new'),
   h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))), machinesPanel(d), grokPanel());
   d.showModal();
