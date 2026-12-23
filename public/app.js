@@ -14,6 +14,7 @@ function h(tag, props = {}, ...kids) {
 /** replaceChildren, but with the same rules for lists and blanks as h(). */
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat(9).filter((x) => x != null && x !== false && x !== ''));
 const ext = (href, ...kids) => h('a', { href, target: '_blank', rel: 'noopener' }, ...kids);
+const spin = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
 
 const TYPE = { bug: 'Bug', security: 'Security', feature: 'New feature', interface: 'Interface', performance: 'Performance', maintenance: 'Maintenance', infrastructure: 'Infrastructure', decision: 'Investigation' };
 const CAN = {
@@ -28,22 +29,120 @@ const RISK = {
 };
 const JOB_GROUPS = [['needs_you', 'Needs you'], ['running', 'Working'], ['waiting', 'Waiting on checks'], ['queued', 'Queued'], ['done', 'Finished'], ['cancelled', 'Cancelled']];
 
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
 let S = null;
+let stale = false;
+let conn = navigator.onLine ? 'connecting' : 'offline';
+let failCount = 0;
+let lastError = '';
 let view = 'decide';
 let current = null;
+let lastDetailKey = null;
 let order = [];
 const picked = new Set();
+const pendingIds = new Set();
 const saved = store.get('filters', {});
 const F = { can: new Set(saved.can), type: new Set(saved.type), repo: new Set(saved.repo), say: new Set(saved.say), group: saved.group ?? 'can', q: '' };
 const saveFilters = () => store.set('filters', { can: [...F.can], type: [...F.type], repo: [...F.repo], say: [...F.say], group: F.group });
 
-async function call(path, body) {
-  const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-triage': '1' }, body: JSON.stringify(body) } : {});
-  if (res.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
-  return data;
+/* ---------- network & caching ---------- */
+const ISSUE_TTL = 5 * 60_000;
+const PLAN_TTL = 45_000;
+const issueCache = new Map();
+const planCache = new Map();
+let issueAbort = null;
+let planAbort = null;
+
+let activeCalls = 0;
+let barTimer = null;
+function updateNetBar() {
+  const bar = $('#net-bar');
+  if (!bar) return;
+  const syncing = Boolean(S?.status?.syncing);
+  const want = activeCalls > 0 || syncing;
+  bar.classList.toggle('is-warn', conn === 'offline' || failCount > 0);
+  if (want) {
+    if (!bar.classList.contains('active') && !barTimer) {
+      barTimer = setTimeout(() => {
+        barTimer = null;
+        if (activeCalls > 0 || S?.status?.syncing) bar.classList.add('active');
+      }, 90);
+    }
+  } else {
+    clearTimeout(barTimer);
+    barTimer = null;
+    bar.classList.remove('active');
+  }
+}
+
+const isAbort = (e) => e?.name === 'AbortError' && !e.timedOut;
+
+async function call(path, body, opts = {}) {
+  const { timeout = body ? 30_000 : 15_000, signal, quiet = false } = opts;
+  const ac = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeout);
+  const onAbort = () => ac.abort();
+  if (signal) {
+    if (signal.aborted) { clearTimeout(timer); const err = new DOMException('Aborted', 'AbortError'); throw err; }
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  if (!quiet) { activeCalls += 1; updateNetBar(); }
+  try {
+    const init = body
+      ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-triage': '1' }, body: JSON.stringify(body), signal: ac.signal }
+      : { signal: ac.signal };
+    const res = await fetch(path, init);
+    if (res.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+    let data;
+    try { data = await res.json(); } catch {
+      throw new Error(res.ok ? 'Invalid response from server' : `Server returned ${res.status}`);
+    }
+    if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+    return data;
+  } catch (e) {
+    if (timedOut) {
+      const err = new Error('Request timed out — poor connection?');
+      err.timedOut = true;
+      throw err;
+    }
+    if (e?.name === 'AbortError') throw e;
+    if (!navigator.onLine) throw new Error('You appear to be offline');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+    if (!quiet) { activeCalls = Math.max(0, activeCalls - 1); updateNetBar(); }
+  }
+}
+
+async function withBusy(btn, busyText, fn, extras = []) {
+  if (!btn || btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  const prevNodes = [...btn.childNodes];
+  const prevDisabled = btn.disabled;
+  const extraStates = extras.filter(Boolean).map((el) => [el, el.disabled]);
+  btn.disabled = true;
+  btn.classList.add('is-busy');
+  btn.setAttribute('aria-busy', 'true');
+  for (const [el] of extraStates) el.disabled = true;
+  fill(btn, spin(), busyText);
+  try {
+    return await fn();
+  } finally {
+    if (btn.isConnected) {
+      delete btn.dataset.busy;
+      btn.classList.remove('is-busy');
+      btn.removeAttribute('aria-busy');
+      btn.disabled = prevDisabled;
+      btn.replaceChildren(...prevNodes);
+    }
+    for (const [el, was] of extraStates) if (el.isConnected) el.disabled = was;
+  }
 }
 
 const repoName = (r) => r.split('/')[1];
@@ -69,34 +168,132 @@ const ago = (t) => {
   return d < 1 ? 'just now' : d < 60 ? `${Math.floor(d)} min ago` : d < 1440 ? `${Math.floor(d / 60)} h ago` : `${Math.floor(d / 1440)} d ago`;
 };
 
-/* ---------- frame ---------- */
+/* ---------- frame & connection ---------- */
+function drawNetBanner() {
+  const banner = $('#net-banner');
+  if (!banner) return;
+  if (conn === 'offline') {
+    banner.className = 'net-banner is-warn';
+    fill(banner, 'You are offline. Changes need a connection.', h('button', { type: 'button', class: 'plain', onclick: () => triggerPoll(true) }, 'Retry'));
+    banner.hidden = false;
+  } else if (failCount > 0 && S) {
+    banner.className = 'net-banner is-warn';
+    fill(banner, `Connection issue${lastError ? `: ${lastError}` : ''}. Retrying automatically.`, h('button', { type: 'button', class: 'plain', onclick: () => triggerPoll(true) }, 'Retry now'));
+    banner.hidden = false;
+  } else if (stale && S) {
+    banner.className = 'net-banner';
+    fill(banner, h('span', { class: 'inline-load' }, spin(), 'Showing last saved state while connecting…'));
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
 function drawFrame() {
+  const dot = $('#conn-dot');
+  const statusEl = $('#status');
+  const refreshBtn = $('#refresh');
+  const settingsBtn = $('#open-settings');
+
+  if (!S) {
+    dot.className = `conn-dot ${conn === 'offline' || failCount > 0 ? 'is-offline' : 'is-busy'}`;
+    statusEl.textContent = conn === 'offline' ? 'Offline' : failCount > 0 ? `Cannot reach server: ${lastError}` : 'Connecting…';
+    statusEl.title = lastError || '';
+    refreshBtn.disabled = true;
+    settingsBtn.disabled = true;
+    drawNetBanner();
+    updateNetBar();
+    return;
+  }
+
+  settingsBtn.disabled = false;
   const jobs = S.jobs.filter((j) => !['done', 'cancelled'].includes(j.state));
   const need = jobs.filter((j) => j.state === 'needs_you').length;
   const tab = (id, name, n, extra) => h('button', { type: 'button', 'aria-current': view === id ? 'page' : null, onclick: () => go(id) }, name, h('span', { class: 'num' }, String(n)), extra);
-  $('#tabs').replaceChildren(tab('decide', 'Decide', inView('decide').length), tab('later', 'Later', inView('later').length),
-    tab('jobs', 'Agents', jobs.length, need ? h('span', { class: 'warn small' }, `, ${need} need${need === 1 ? 's' : ''} you`) : null));
+  $('#tabs').replaceChildren(
+    tab('decide', 'Decide', inView('decide').length),
+    tab('later', 'Later', inView('later').length),
+    tab('jobs', 'Agents', jobs.length, need ? h('span', { class: 'warn small' }, `, ${need} need${need === 1 ? 's' : ''} you`) : null),
+  );
+
   const st = S.status;
-  const parts = [st.sorting ? `Sorting ${st.sorting} issues` : st.syncing ? 'Reading GitHub' : st.lastSync ? `Updated ${ago(st.lastSync)}` : 'Starting'];
+  const parts = [];
+  if (conn === 'offline') parts.push('Offline');
+  else if (failCount > 0) parts.push('Reconnecting…');
+  else if (stale) parts.push('Syncing…');
+  else parts.push(st.sorting ? `Sorting ${st.sorting} issues` : st.syncing ? 'Reading GitHub' : st.lastSync ? `Updated ${ago(st.lastSync)}` : 'Starting');
   if (st.errors.length) parts.push(`${st.errors.length} repo${st.errors.length > 1 ? 's' : ''} could not be read`);
   if (!S.t3.connected) parts.push('Only this PC is connected');
   if (S.settings.paused) parts.push('New agents paused');
-  $('#status').textContent = parts.join('. ');
-  $('#status').title = st.errors.join('\n');
-  $('#refresh').disabled = st.syncing;
+  statusEl.textContent = parts.join('. ');
+  statusEl.title = [lastError, ...st.errors].filter(Boolean).join('\n');
+
+  dot.className = `conn-dot ${
+    conn === 'offline' || failCount > 0 ? 'is-offline'
+      : stale ? 'is-stale'
+        : st.syncing || st.sorting ? 'is-busy' : ''
+  }`;
+
+  if (refreshBtn.dataset.busy !== '1') {
+    refreshBtn.disabled = Boolean(st.syncing);
+    if (st.syncing) fill(refreshBtn, spin(), 'Syncing…');
+    else refreshBtn.textContent = 'Refresh';
+  }
+  drawNetBanner();
+  updateNetBar();
+}
+
+function drawBootSkeleton() {
+  const main = $('#main');
+  const tabs = $('#tabs');
+  if (tabs && !tabs.children.length) {
+    fill(tabs,
+      h('button', { type: 'button', disabled: true, 'aria-current': 'page' }, 'Decide'),
+      h('button', { type: 'button', disabled: true }, 'Later'),
+      h('button', { type: 'button', disabled: true }, 'Agents'));
+  }
+  const listRows = Array.from({ length: 7 }, (_, idx) => h('div', { class: 'skeleton-row' },
+    h('div', { class: 'skeleton', style: `width:${68 + (idx * 11) % 26}%` }),
+    h('div', { class: 'skeleton', style: `width:${38 + (idx * 7) % 24}%;height:11px` })));
+  fill(main, h('div', { class: 'decide' },
+    h('aside', { class: 'filters', 'aria-hidden': 'true' },
+      h('div', { class: 'skeleton skeleton-input' }),
+      h('div', { class: 'skeleton skeleton-input' }),
+      [55, 78, 64, 72, 48, 66].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` }))),
+    h('section', { class: 'list', 'aria-label': 'Loading issues' }, listRows),
+    h('article', { class: 'detail', 'aria-hidden': 'true' },
+      h('div', { class: 'skeleton skeleton-title', style: 'width:68%' }),
+      h('div', { class: 'skeleton', style: 'width:34%;height:12px;margin-bottom:20px' }),
+      h('div', { class: 'skeleton', style: 'width:92%' }),
+      h('div', { class: 'skeleton', style: 'width:84%;margin-bottom:24px' }),
+      h('div', { class: 'panel' },
+        h('div', { class: 'skeleton skeleton-input' }),
+        h('div', { class: 'skeleton skeleton-input', style: 'margin-bottom:4px' })))));
+}
+
+function drawBootError(msg) {
+  const retryBtn = h('button', { type: 'button', class: 'primary', onclick: () => withBusy(retryBtn, 'Retrying…', () => triggerPoll(true)) }, 'Try again');
+  fill($('#main'), h('div', { class: 'empty' },
+    h('h2', { style: 'font-size:18px;color:var(--text)' }, 'Could not reach Issue triage'),
+    h('p', {}, msg || 'Check your connection and try again.'),
+    retryBtn));
 }
 
 function go(id) {
   if (view === id) return;
-  view = id; current = null; picked.clear(); draw(true);
+  view = id; current = null; lastDetailKey = null; picked.clear(); draw(true);
 }
 
 function draw(fresh) {
   drawFrame();
+  if (!S) return;
   const main = $('#main');
-  if (view === 'jobs') return drawJobs(main);
+  if (view === 'jobs') return drawJobs(main, fresh);
   if (fresh || !$('.decide', main)) {
-    main.replaceChildren(h('div', { class: 'decide' }, h('aside', { class: 'filters', 'aria-label': 'Filters' }), h('section', { class: 'list', 'aria-label': 'Issues' }), h('article', { class: 'detail', 'aria-live': 'off' })));
+    main.replaceChildren(h('div', { class: `decide${fresh ? ' view-enter' : ''}` },
+      h('aside', { class: 'filters', 'aria-label': 'Filters' }),
+      h('section', { class: 'list', 'aria-label': 'Issues' }),
+      h('article', { class: 'detail', 'aria-live': 'off' })));
     drawDetail();
   }
   drawFilters(); drawList();
@@ -105,6 +302,7 @@ function draw(fresh) {
 /* ---------- filters ---------- */
 function drawFilters() {
   const box = $('.filters');
+  if (!box) return;
   const all = inView(view);
   const active = document.activeElement?.closest?.('.filters') ? document.activeElement.id : null;
   const open = $('details', box)?.open ?? innerWidth > 1100;
@@ -131,6 +329,7 @@ function drawFilters() {
 /* ---------- list ---------- */
 function drawList() {
   const box = $('.list');
+  if (!box) return;
   const top = box.scrollTop;
   const rows = inView(view).filter((i) => passes(i));
   const key = facet[F.group];
@@ -152,7 +351,7 @@ function drawList() {
 }
 
 function item(i) {
-  return h('div', { class: 'item', 'data-id': i.id, 'aria-current': i.id === current ? 'true' : null },
+  return h('div', { class: `item${pendingIds.has(i.id) ? ' is-pending' : ''}`, 'data-id': i.id, 'aria-current': i.id === current ? 'true' : null },
     h('input', { type: 'checkbox', checked: picked.has(i.id), 'aria-label': `Select ${i.title}`, onchange: (e) => { e.target.checked ? picked.add(i.id) : picked.delete(i.id); drawList(); drawDetail(); } }),
     h('button', { type: 'button', onclick: () => open(i.id) }, h('b', {}, i.title.replace(/^\[[^\]]+\]\s*/, '')),
       h('small', {}, h('span', {}, `${repoName(i.repo)} #${i.number}`), i.ai && h('span', {}, TYPE[i.ai.type]), i.ai?.severity === 'high' && h('span', { class: 'warn' }, 'High'), i.ai && h('span', { class: `say say-${i.ai.suggestion}` }, SAY[i.ai.suggestion]))));
@@ -161,37 +360,83 @@ function item(i) {
 function open(id) {
   current = id; picked.clear();
   drawList(); drawDetail();
-  $('.decide').classList.toggle('reading', Boolean(id));
-  $('.detail').scrollTop = 0;
+  $('.decide')?.classList.toggle('reading', Boolean(id));
+  const detail = $('.detail');
+  if (detail) detail.scrollTop = 0;
   $('.item[aria-current]')?.scrollIntoView({ block: 'nearest' });
 }
 const step = (n) => { const at = order.indexOf(current); const next = order[at < 0 ? 0 : at + n]; if (next) open(next); };
 
 /* ---------- decisions ---------- */
-async function decide(ids, path, body, done, undo) {
-  const at = order.indexOf(ids[0]);
-  try {
-    const out = await call(path, { ids, ...body });
-    const good = ids.length - out.failed.length;
-    if (out.failed.length) toast(`${good ? `${good} ${done}. ` : ''}${out.failed.length} failed: ${out.failed[0].error}`);
-    else toast(`${ids.length === 1 ? 'Issue' : `${ids.length} issues`} ${done}`, undo && (() => undo(ids)));
-    if (good) {
-      const left = order.filter((id) => !ids.includes(id) || out.failed.some((f) => f.id === id));
-      picked.clear(); current = null;
-      await refresh(true);
-      const next = left[Math.min(Math.max(at, 0), left.length - 1)];
-      if (ids.length === 1 && next && innerWidth > 760) open(next); else { drawDetail(); $('.decide')?.classList.remove('reading'); }
+function applyLocalDecision(path, ids, body) {
+  if (!S) return;
+  const set = new Set(ids);
+  if (path === '/api/later') {
+    for (const i of S.issues) if (set.has(i.id)) i.later = Boolean(body.later);
+  } else if (path === '/api/close') {
+    S.issues = S.issues.filter((i) => !set.has(i.id));
+  } else if (path === '/api/approve') {
+    for (const id of ids) {
+      const i = S.issues.find((x) => x.id === id);
+      if (i && !liveJob(id)) {
+        S.jobs.unshift({ id: `pending-${id}`, issue_id: id, state: 'queued', title: i.title, url: i.url, pick: body.pick ?? null, created_at: Date.now() });
+      }
     }
-  } catch (e) { toast(e.message); }
+  }
 }
-const approve = (ids, pick, note) => decide(ids, '/api/approve', { pick, note }, 'approved', async () => {
+
+async function decide(ids, path, body, done, undo, ui = {}) {
+  const at = order.indexOf(ids[0]);
+  const run = async () => {
+    for (const id of ids) pendingIds.add(id);
+    drawList();
+    try {
+      const out = await call(path, { ids, ...body });
+      const failedSet = new Set(out.failed.map((f) => f.id));
+      const succeeded = ids.filter((id) => !failedSet.has(id));
+      const good = succeeded.length;
+      if (out.failed.length) toast(`${good ? `${good} ${done}. ` : ''}${out.failed.length} failed: ${out.failed[0].error}`, { error: true });
+      else toast(`${ids.length === 1 ? 'Issue' : `${ids.length} issues`} ${done}`, undo && (() => undo(ids)));
+      if (good) {
+        const left = order.filter((id) => !succeeded.includes(id));
+        picked.clear(); current = null;
+        applyLocalDecision(path, succeeded, body);
+        draw();
+        const next = left[Math.min(Math.max(at, 0), left.length - 1)];
+        if (ids.length === 1 && next && innerWidth > 760) open(next);
+        else { drawDetail(); $('.decide')?.classList.remove('reading'); }
+        // Reconcile full server state in the background without blocking navigation.
+        void refresh(true).catch(() => {});
+      }
+    } catch (e) {
+      toast(e.message, { error: true });
+    } finally {
+      for (const id of ids) pendingIds.delete(id);
+      drawList();
+    }
+  };
+  if (ui.btn) return withBusy(ui.btn, ui.busyText ?? 'Working…', run, ui.extras);
+  return run();
+}
+
+const approve = (ids, pick, note, ui) => decide(ids, '/api/approve', { pick, note }, 'approved', async () => {
+  await refresh(true);
   const live = S.jobs.filter((j) => ids.includes(j.issue_id) && j.state === 'queued');
   await Promise.all(live.map((j) => call('/api/job', { id: j.id, action: 'cancel' })));
   await refresh(true);
   toast(live.length === ids.length ? 'Approval withdrawn' : 'Some agents had already started. Stop them in T3.');
-});
-const later = (ids, on = true) => decide(ids, '/api/later', { later: on }, on ? 'put off' : 'moved back to Decide', async () => { await call('/api/later', { ids, later: !on }); await refresh(true); });
-const close = (ids, body) => decide(ids, '/api/close', body, 'closed', async () => { await call('/api/reopen', { ids }); await refresh(true); toast('Reopened'); });
+}, { busyText: ids.length > 1 ? `Approving ${ids.length}…` : 'Approving…', ...ui });
+
+const later = (ids, on = true, ui) => decide(ids, '/api/later', { later: on }, on ? 'put off' : 'moved back to Decide', async () => {
+  await call('/api/later', { ids, later: !on });
+  await refresh(true);
+}, { busyText: on ? 'Moving…' : 'Restoring…', ...ui });
+
+const close = (ids, body, ui) => decide(ids, '/api/close', body, 'closed', async () => {
+  await call('/api/reopen', { ids });
+  await refresh(true);
+  toast('Reopened');
+}, { busyText: ids.length > 1 ? `Closing ${ids.length}…` : 'Closing…', ...ui });
 
 /* ---------- detail ---------- */
 let drawing = 0;
@@ -199,12 +444,25 @@ function drawDetail() {
   const box = $('.detail');
   if (!box) return;
   drawing += 1;
-  if (picked.size) return drawBulk(box, [...picked]);
+  issueAbort?.abort();
+  planAbort?.abort();
+
+  if (picked.size) {
+    const key = `bulk:${picked.size}`;
+    const animate = key !== lastDetailKey;
+    lastDetailKey = key;
+    return drawBulk(box, [...picked], animate);
+  }
   const i = S.issues.find((x) => x.id === current);
-  if (!i) return box.replaceChildren(h('p', { class: 'empty' }, 'Choose an issue. Then: ', h('b', {}, 'J'), ' and ', h('b', {}, 'K'), ' move, ', h('b', {}, 'A'), ' approves, ', h('b', {}, 'L'), ' puts off, ', h('b', {}, 'X'), ' closes. Tick several to decide them together.'));
+  if (!i) {
+    lastDetailKey = null;
+    return box.replaceChildren(h('p', { class: 'empty' }, 'Choose an issue. Then: ', h('b', {}, 'J'), ' and ', h('b', {}, 'K'), ' move, ', h('b', {}, 'A'), ' approves, ', h('b', {}, 'L'), ' puts off, ', h('b', {}, 'X'), ' closes. Tick several to decide them together.'));
+  }
+  const animate = lastDetailKey !== i.id;
+  lastDetailKey = i.id;
   const a = i.ai;
   const fact = (t, ...d) => [h('dt', {}, t), h('dd', {}, ...d)];
-  fill(box,
+  const wrap = h('div', { class: animate ? 'detail-enter' : null },
     h('button', { class: 'back', type: 'button', onclick: () => open(null) }, 'Back to list'),
     h('h2', {}, i.title),
     h('p', { class: 'meta' }, ext(i.url, `${repoName(i.repo)} #${i.number}`), h('span', {}, `Opened ${ago(i.createdAt)}`), i.prs.map((p) => ext(p.url, `PR #${p.number} ${p.state.toLowerCase()}`))),
@@ -217,16 +475,21 @@ function drawDetail() {
       fact('Type', `${TYPE[a.type]}, ${SEVERITY[a.severity].toLowerCase()} severity, difficulty ${a.c} of 10`))].flat()
       : h('p', { class: 'lede muted' }, i.aiError ? `Could not sort this one: ${i.aiError}. Refresh to try again.` : 'Not sorted yet. The original is below.'),
     approvePanel(i), closePanel([i.id], i),
-    h('section', { class: 'section', id: 'original' }, h('h3', {}, 'Original issue'), [90, 75, 82, 40].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` }))));
+    h('section', { class: 'section', id: 'original' }, h('h3', {}, 'Original issue'), [92, 78, 86, 62, 40].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` }))));
+  box.replaceChildren(wrap);
   void loadOriginal(i, drawing);
 }
 
 function approvePanel(i) {
-  const machine = h('select', { id: 'machine', disabled: true }, h('option', {}, 'Choosing'));
-  const model = h('select', { id: 'model', disabled: true }, h('option', {}, 'Choosing'));
-  const effort = h('select', { id: 'effort', disabled: true });
-  const why = h('p', { class: 'small muted', id: 'why' });
+  const machine = h('select', { id: 'machine', disabled: true, class: 'is-loading' }, h('option', {}, 'Checking machines…'));
+  const model = h('select', { id: 'model', disabled: true, class: 'is-loading' }, h('option', {}, 'Choosing model…'));
+  const effort = h('select', { id: 'effort', disabled: true, class: 'is-loading' });
+  const why = h('p', { class: 'small muted', id: 'why' }, h('span', { class: 'inline-load' }, spin(), 'Checking machines and quotas…'));
   const note = h('textarea', { id: 'note', placeholder: i.ai?.achievable === 'answer_first' ? 'Answer the question above' : 'Anything the agent should know (optional)' });
+  const approveBtn = h('button', { type: 'button', class: 'primary', id: 'do-approve' }, 'Approve, build and deploy');
+  const laterBtn = h('button', { type: 'button', id: 'do-later' }, view === 'later' ? 'Back to Decide' : 'Later');
+  const closeBtn = h('button', { type: 'button', id: 'do-close', 'aria-expanded': 'false', 'aria-controls': 'close', onclick: toggleClose }, 'Close issue');
+
   const mine = drawing;
   let plan = null;
   let env = null; // set only when the owner picks a machine
@@ -246,49 +509,87 @@ function approvePanel(i) {
       account ? `${account.label} has ${account.weeklyUsedPct == null ? 'unknown usage' : `used ${Math.round(account.weeklyUsedPct)}% of its week`}. ` : '',
       changedModel() ? 'The model is your choice. ' : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
       plan.choice.weaker && 'Stronger models are out of quota, so it may struggle. ',
-      (env || changedModel()) && best() && h('button', { type: 'button', class: 'plain', onclick: () => { env = null; void load(); } }, 'Use the suggestions'));
+      (env || changedModel()) && best() && h('button', { type: 'button', class: 'plain', onclick: () => { env = null; void load(true); } }, 'Use the suggestions'));
   };
-  async function load() {
-    const turn = ++ask;
-    machine.disabled = model.disabled = effort.disabled = true;
-    try {
-      const p = await call(`/api/plan?id=${encodeURIComponent(i.id)}${env ? `&env=${env}` : ''}`);
-      if (mine !== drawing || turn !== ask) return;
-      plan = p;
-      machine.replaceChildren(...p.machines.map((m, n) => h('option', { value: m.id, disabled: !m.ok, selected: m.id === (p.choice?.env ?? env) }, m.ok ? `${m.label}${n === 0 ? ' (suggested)' : ''}` : `${m.label}, ${m.reasons[0]}`)));
-      machine.disabled = !p.machines.some((m) => m.ok);
-      if (!p.choice) { fill(model, h('option', {}, 'None available')); why.textContent = p.error; return; }
-      model.replaceChildren(...p.models.map((a) => h('optgroup', { label: `${a.label}${a.weeklyUsedPct == null ? ', usage unknown' : `, ${Math.round(a.weeklyUsedPct)}% of week used`}` }, a.models.map((x) => h('option', { value: `${a.id}|${x.id}` }, x.name)))));
-      if (best()) model.value = `${best().account}|${best().model}`;
-      fillEffort(best()?.effort); model.disabled = false; explain();
-      if (!best()) why.textContent = 'Every suggested account is out of quota. Pick one yourself.';
-    } catch (e) { if (mine === drawing && turn === ask) why.textContent = `Could not load machines and models: ${e.message}`; }
+
+  function applyPlan(p) {
+    plan = p;
+    machine.classList.remove('is-loading');
+    model.classList.remove('is-loading');
+    effort.classList.remove('is-loading');
+    machine.replaceChildren(...p.machines.map((m, n) => h('option', { value: m.id, disabled: !m.ok, selected: m.id === (p.choice?.env ?? env) }, m.ok ? `${m.label}${n === 0 ? ' (suggested)' : ''}` : `${m.label}, ${m.reasons[0]}`)));
+    machine.disabled = !p.machines.some((m) => m.ok);
+    if (!p.choice) { fill(model, h('option', {}, 'None available')); why.textContent = p.error; return; }
+    model.replaceChildren(...p.models.map((a) => h('optgroup', { label: `${a.label}${a.weeklyUsedPct == null ? ', usage unknown' : `, ${Math.round(a.weeklyUsedPct)}% of week used`}` }, a.models.map((x) => h('option', { value: `${a.id}|${x.id}` }, x.name)))));
+    if (best()) model.value = `${best().account}|${best().model}`;
+    fillEffort(best()?.effort); model.disabled = false; explain();
+    if (!best()) why.textContent = 'Every suggested account is out of quota. Pick one yourself.';
   }
+
+  async function load(force = false) {
+    const turn = ++ask;
+    const cacheKey = `${i.id}|${env ?? ''}`;
+    const cached = !force && planCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < PLAN_TTL) {
+      applyPlan(cached.data);
+      return;
+    }
+    planAbort?.abort();
+    planAbort = new AbortController();
+    machine.disabled = model.disabled = effort.disabled = true;
+    machine.classList.add('is-loading');
+    model.classList.add('is-loading');
+    effort.classList.add('is-loading');
+    fill(why, h('span', { class: 'inline-load' }, spin(), 'Checking machines and quotas…'));
+    try {
+      const p = await call(`/api/plan?id=${encodeURIComponent(i.id)}${env ? `&env=${env}` : ''}`, null, { signal: planAbort.signal });
+      if (mine !== drawing || turn !== ask) return;
+      planCache.set(cacheKey, { data: p, at: Date.now() });
+      applyPlan(p);
+    } catch (e) {
+      if (isAbort(e) || mine !== drawing || turn !== ask) return;
+      machine.classList.remove('is-loading');
+      model.classList.remove('is-loading');
+      effort.classList.remove('is-loading');
+      fill(why, h('span', { class: 'retry-row' },
+        h('span', { class: 'warn' }, `Could not load machines and models: ${e.message}`),
+        h('button', { type: 'button', class: 'plain', onclick: () => void load(true) }, 'Retry')));
+    }
+  }
+
   machine.addEventListener('change', () => { env = machine.value; void load(); });
   model.addEventListener('change', () => { fillEffort(); explain(); });
   effort.addEventListener('change', explain);
   void load();
+
   const submit = () => {
     if (model.disabled) return toast(plan && !plan.choice ? plan.error : 'Still choosing a machine and model');
     const { account, m } = find();
     // Anything left on its suggestion is decided again when the thread starts, from live load and quotas.
     const pick = changedModel() ? { env: plan.choice.env, account: account.id, model: m, effort: effort.disabled ? null : effort.value } : env ? { env } : null;
-    void approve([i.id], pick, note.value);
+    void approve([i.id], pick, note.value, { btn: approveBtn, extras: [laterBtn, closeBtn, note, machine, model, effort] });
   };
+  approveBtn.addEventListener('click', submit);
+  laterBtn.addEventListener('click', () => void later([i.id], view !== 'later', { btn: laterBtn, extras: [approveBtn, closeBtn] }));
+
   return h('section', { class: 'panel', id: 'approve' },
     h('label', { class: 'field' }, h('span', {}, 'Machine'), machine),
     h('div', { class: 'fields' }, h('label', { class: 'field' }, h('span', {}, 'Model'), model), h('label', { class: 'field' }, h('span', {}, 'Effort'), effort)), why,
     h('label', { class: 'field' }, h('span', {}, 'Note for the agent'), note),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-approve', onclick: submit }, 'Approve, build and deploy'),
-      h('button', { type: 'button', id: 'do-later', onclick: () => later([i.id], view !== 'later') }, view === 'later' ? 'Back to Decide' : 'Later'),
-      h('button', { type: 'button', id: 'do-close', 'aria-expanded': 'false', 'aria-controls': 'close', onclick: toggleClose }, 'Close issue')));
+    h('div', { class: 'row' }, approveBtn, laterBtn, closeBtn));
 }
 
 function toggleClose() {
   const p = $('#close');
+  if (!p) return;
   p.hidden = !p.hidden;
-  $('#do-close').setAttribute('aria-expanded', String(!p.hidden));
-  if (!p.hidden) $('input:checked', p).focus();
+  $('#do-close')?.setAttribute('aria-expanded', String(!p.hidden));
+  if (!p.hidden) {
+    p.classList.remove('reveal');
+    void p.offsetWidth;
+    p.classList.add('reveal');
+    $('input:checked', p)?.focus();
+  }
 }
 
 function closePanel(ids, i) {
@@ -296,31 +597,50 @@ function closePanel(ids, i) {
   const dup = h('input', { type: 'number', min: '1', value: String(i?.ai?.duplicate_of ?? ''), inputmode: 'numeric' });
   const dupField = h('label', { class: 'field', hidden: start !== 'duplicate' }, h('span', {}, 'Number of the issue it repeats'), dup);
   const comment = h('textarea', { placeholder: 'Posted on the issue (optional)' });
+  const submitBtn = h('button', { type: 'submit' }, ids.length > 1 ? `Close ${ids.length} issues` : 'Close issue');
   const options = [['not_planned', 'Not doing it'], ['completed', 'Already done'], ...(i ? [['duplicate', 'Duplicate']] : [])];
   const panel = h('form', { class: 'panel', id: 'close', hidden: Boolean(i), style: 'margin-top:12px', onsubmit: (e) => {
     e.preventDefault();
     const reason = $('input:checked', panel).value;
-    void close(ids, { reason, comment: comment.value, ...(reason === 'duplicate' ? { duplicateOf: Number(dup.value) || null } : {}) });
+    void close(ids, { reason, comment: comment.value, ...(reason === 'duplicate' ? { duplicateOf: Number(dup.value) || null } : {}) }, { btn: submitBtn, extras: [comment, dup] });
   } }, h('h3', {}, ids.length > 1 ? `Close ${ids.length} issues on GitHub` : 'Close on GitHub'),
   h('fieldset', { class: 'choices', 'aria-label': 'Reason', onchange: (e) => { dupField.hidden = e.target.value !== 'duplicate'; } }, options.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name: 'reason', value: v, checked: v === start }), t))),
-  dupField, h('label', { class: 'field' }, h('span', {}, 'Comment'), comment), h('div', { class: 'row' }, h('button', {}, ids.length > 1 ? `Close ${ids.length} issues` : 'Close issue')));
+  dupField, h('label', { class: 'field' }, h('span', {}, 'Comment'), comment), h('div', { class: 'row' }, submitBtn));
   return panel;
 }
 
-async function loadOriginal(i, token) {
+async function loadOriginal(i, token, force = false) {
   const html = (s) => { const d = h('div', { class: 'md' }); d.innerHTML = s; d.querySelectorAll('a').forEach((a) => { a.target = '_blank'; a.rel = 'noopener'; }); return d; }; // sanitised by GitHub; scripts blocked by CSP
+  const cached = !force && issueCache.get(i.id);
   let d;
-  try { d = await call(`/api/issue?id=${encodeURIComponent(i.id)}`); } catch (e) {
-    if (token === drawing) $('#original').replaceChildren(h('h3', {}, 'Original issue'), h('p', { class: 'warn' }, `Could not load it from GitHub: ${e.message}`));
-    return;
+  if (cached && cached.updatedAt === i.updatedAt && Date.now() - cached.at < ISSUE_TTL) {
+    d = cached.data;
+  } else {
+    issueAbort?.abort();
+    issueAbort = new AbortController();
+    if (force && $('#original')) {
+      fill($('#original'), h('h3', {}, 'Original issue'), [92, 78, 86, 62, 40].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` })));
+    }
+    try {
+      d = await call(`/api/issue?id=${encodeURIComponent(i.id)}`, null, { timeout: 20_000, signal: issueAbort.signal });
+      issueCache.set(i.id, { data: d, at: Date.now(), updatedAt: i.updatedAt });
+    } catch (e) {
+      if (isAbort(e) || token !== drawing) return;
+      const retryBtn = h('button', { type: 'button', onclick: () => void loadOriginal(i, token, true) }, 'Retry');
+      fill($('#original'), h('h3', {}, 'Original issue'), h('div', { class: 'retry-row' }, h('p', { class: 'warn' }, `Could not load it from GitHub: ${e.message}`), retryBtn));
+      return;
+    }
   }
   if (token !== drawing) return;
-  const box = h('textarea', { id: 'comment', 'aria-label': 'Add a comment' });
-  const send = h('button', { type: 'button', onclick: async () => {
-    send.disabled = true;
-    try { await call('/api/comment', { id: i.id, body: box.value }); toast('Comment posted'); if (token === drawing) { box.value = ''; await loadOriginal(i, token); } } catch (e) { toast(e.message); }
-    send.disabled = false;
-  } }, 'Post comment');
+  const box = h('textarea', { id: 'comment', 'aria-label': 'Add a comment', placeholder: 'Write a comment on GitHub…' });
+  const send = h('button', { type: 'button', onclick: () => withBusy(send, 'Posting…', async () => {
+    try {
+      await call('/api/comment', { id: i.id, body: box.value });
+      issueCache.delete(i.id);
+      toast('Comment posted');
+      if (token === drawing) { box.value = ''; await loadOriginal(i, token, true); }
+    } catch (e) { toast(e.message, { error: true }); }
+  }, [box]) }, 'Post comment');
   $('#thread')?.remove();
   fill($('#original'), h('h3', {}, 'Original issue'), d.state === 'CLOSED' && h('p', { class: 'warn' }, 'This was closed on GitHub since the last refresh.'), html(d.bodyHTML || '<p>No description.</p>'));
   $('#original').after(h('section', { class: 'section', id: 'thread' }, h('h3', {}, d.commentCount ? `Comments (${d.commentCount})` : 'Comments'),
@@ -329,25 +649,34 @@ async function loadOriginal(i, token) {
     h('div', { style: 'display:grid;gap:10px;margin-top:14px;justify-items:start' }, box, send)));
 }
 
-function drawBulk(box, ids) {
-  const list = ids.map((id) => S.issues.find((i) => i.id === id));
+function drawBulk(box, ids, animate) {
+  const list = ids.map((id) => S.issues.find((i) => i.id === id)).filter(Boolean);
   const ask = list.filter((i) => i.ai?.achievable === 'answer_first').length;
   const care = list.filter((i) => i.ai?.risks.length).length;
-  fill(box, h('h2', {}, `${ids.length} selected`), h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
-    h('section', { class: 'panel' }, h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Neon Orchestrator starts them and sees them through. ' : ''}${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
+  const approveBtn = h('button', { class: 'primary', type: 'button' }, `Approve ${ids.length}, build and deploy`);
+  const laterBtn = h('button', { type: 'button' }, view === 'later' ? 'Back to Decide' : 'Later');
+  approveBtn.addEventListener('click', () => void approve(ids, null, '', { btn: approveBtn, extras: [laterBtn] }));
+  laterBtn.addEventListener('click', () => void later(ids, view !== 'later', { btn: laterBtn, extras: [approveBtn] }));
+
+  const wrap = h('div', { class: animate ? 'detail-enter' : null },
+    h('h2', {}, `${ids.length} selected`),
+    h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
+    h('section', { class: 'panel' },
+      h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Neon Orchestrator starts them and sees them through. ' : ''}${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
       care > 0 && h('p', { class: 'warn' }, `${care} of these carr${care === 1 ? 'ies' : 'y'} a risk, such as live data or permissions.`),
-      h('div', { class: 'row' }, h('button', { class: 'primary', type: 'button', onclick: () => approve(ids, null, '') }, `Approve ${ids.length}, build and deploy`), h('button', { type: 'button', onclick: () => later(ids, view !== 'later') }, view === 'later' ? 'Back to Decide' : 'Later'))),
+      h('div', { class: 'row' }, approveBtn, laterBtn)),
     closePanel(ids),
     h('section', { class: 'section' }, h('h3', {}, 'Selected'), list.map((i) => h('p', { class: 'comment' }, i.title, h('br'), h('span', { class: 'muted small' }, `${repoName(i.repo)} #${i.number}${i.ai ? `. ${CAN[i.ai.achievable]}. Suggestion: ${SAY[i.ai.suggestion].toLowerCase()}` : ''}`)))));
+  box.replaceChildren(wrap);
 }
 
 /* ---------- agents ---------- */
-function drawJobs(main) {
+function drawJobs(main, fresh) {
   if (document.activeElement?.closest?.('.job form') && $('.jobs')) return; // do not wipe a reply being typed
   const typed = new Map([...main.querySelectorAll('.job form input')].map((e) => [e.name, e.value]));
   const top = $('.jobs')?.scrollTop ?? 0;
-  const box = h('div', { class: 'jobs' }, runPanel());
+  const box = h('div', { class: `jobs${fresh ? ' view-enter' : ''}` }, runPanel());
   for (const [st, name] of JOB_GROUPS) {
     const list = S.jobs.filter((j) => (j.state === 'starting' ? 'running' : j.state) === st).sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0)).slice(0, 50);
     if (list.length) box.append(h('h2', {}, `${name} (${list.length})`), ...list.map((j) => job(j, typed)));
@@ -362,9 +691,11 @@ function runPanel() {
   if (!r) return null;
   const words = { active: 'Run in progress', stopped: 'Run stopped', done: 'Last run finished' };
   const left = S.jobs.filter((j) => j.run_id === r.id && !['done', 'cancelled'].includes(j.state)).length;
+  const resumeBtn = r.state === 'stopped' && h('button', { type: 'button', class: 'primary', onclick: () => withBusy(resumeBtn, 'Starting…', async () => {
+    try { await call('/api/run/resume', {}); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
+  }) }, 'Start a new orchestrator');
   return h('section', { class: 'panel run' },
-    h('div', { class: 'row' }, h('h2', {}, words[r.state]), h('span', { class: 'muted' }, `${left} left`), r.link && ext(r.link, 'Open orchestrator'),
-      r.state === 'stopped' && h('button', { type: 'button', class: 'primary', onclick: async () => { try { await call('/api/run/resume', {}); await refresh(true); } catch (e) { toast(e.message); } } }, 'Start a new orchestrator')),
+    h('div', { class: 'row' }, h('h2', {}, words[r.state]), h('span', { class: 'muted' }, `${left} left`), r.link && ext(r.link, 'Open orchestrator'), resumeBtn),
     r.note && h('p', { class: r.state === 'stopped' || r.note.includes('asked') ? 'warn' : 'muted' }, r.note),
     r.report && h('details', { open: r.state === 'done' }, h('summary', {}, `Rundown, ${ago(r.report_at)}`), h('div', { class: 'report' }, linkify(r.report))));
 }
@@ -372,37 +703,62 @@ function runPanel() {
 const linkify = (text) => text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 $2').split(/(https?:\/\/[^\s)>\]]+)/).map((s, i) => (i % 2 ? ext(s, s.replace('https://github.com/', '')) : s));
 
 function job(j, typed) {
-  const act = async (action, message) => { try { await call('/api/job', { id: j.id, action, message }); document.activeElement?.blur(); await refresh(true); } catch (e) { toast(e.message); } };
-  const b = (t, fn) => h('button', { type: 'button', onclick: fn }, t);
+  const rowButtons = [];
+  const act = (btn, busyText, action, message, extras = []) => withBusy(btn, busyText, async () => {
+    try { await call('/api/job', { id: j.id, action, message }); document.activeElement?.blur(); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
+  }, extras);
   const [repo, n] = j.issue_id.split('#');
   const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: j.run_id ? 'Answer, or empty to accept' : 'Reply, or leave empty to say carry on', value: typed.get(`r${j.id}`) ?? '' });
   const at = j.ended_at ?? j.started_at ?? j.created_at;
+
+  const retryBtn = j.state === 'needs_you' && !j.thread_id && !j.run_id && h('button', { type: 'button', onclick: () => act(retryBtn, 'Retrying…', 'retry', '', rowButtons) }, 'Try again');
+  const cancelBtn = (['queued', 'needs_you'].includes(j.state) || (j.run_id && ['running', 'waiting'].includes(j.state))) && h('button', { type: 'button', onclick: () => act(cancelBtn, j.state === 'needs_you' ? 'Moving…' : 'Withdrawing…', 'cancel', '', rowButtons) }, j.state === 'needs_you' ? 'Back to Decide' : 'Withdraw');
+  const sendBtn = h('button', { type: 'submit' }, j.run_id ? 'Send answer' : 'Send to agent');
+  if (retryBtn) rowButtons.push(retryBtn);
+  if (cancelBtn) rowButtons.push(cancelBtn);
+
   return h('div', { class: 'job' },
     h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${j.pick?.env ? `on ${j.pick.label ?? S.machines.find((m) => m.id === j.pick.env)?.label ?? 'another machine'}, ` : ''}${j.pick?.model ? `${j.pick.model}${j.pick.effort ? ` ${j.pick.effort}` : ''}` : 'model chosen at start'}, ${ago(at)}`),
       (j.detail || j.state === 'starting') && h('p', { class: j.state === 'needs_you' ? 'warn' : 'muted' }, j.detail ?? 'Starting its thread')),
-    h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), j.state === 'needs_you' && !j.thread_id && !j.run_id && b('Try again', () => act('retry')), (['queued', 'needs_you'].includes(j.state) || (j.run_id && ['running', 'waiting'].includes(j.state))) && b(j.state === 'needs_you' ? 'Back to Decide' : 'Withdraw', () => act('cancel'))),
-    j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act('send', reply.value); } }, reply, h('button', {}, j.run_id ? 'Send answer' : 'Send to agent')));
+    h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), retryBtn, cancelBtn),
+    j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act(sendBtn, 'Sending…', 'send', reply.value, [reply, ...rowButtons]); } }, reply, sendBtn));
 }
 
 /* ---------- shared ---------- */
 let toastTimer;
-function toast(msg, undo) {
+let toastSeq = 0;
+function toast(msg, opt) {
+  const undo = typeof opt === 'function' ? opt : opt?.undo;
+  const error = typeof opt === 'object' && Boolean(opt?.error);
   const t = $('#toast');
+  const seq = ++toastSeq;
   clearTimeout(toastTimer);
-  fill(t, msg, undo ? h('button', { class: 'plain', type: 'button', onclick: async () => { t.hidden = true; try { await undo(); } catch (e) { toast(e.message); } } }, 'Undo') : '');
+  t.classList.toggle('is-error', error);
+  const undoBtn = undo && h('button', { class: 'plain', type: 'button', onclick: () => withBusy(undoBtn, 'Undoing…', async () => {
+    clearTimeout(toastTimer);
+    try { await undo(); if (toastSeq === seq) t.hidden = true; } catch (e) { toast(e.message, { error: true }); }
+  }) }, 'Undo');
+  fill(t, msg, undoBtn || '');
   t.hidden = false;
-  toastTimer = setTimeout(() => { t.hidden = true; }, 9000);
+  t.style.animation = 'none';
+  void t.offsetWidth;
+  t.style.animation = '';
+  toastTimer = setTimeout(() => { if (toastSeq === seq) t.hidden = true; }, 9000);
 }
 
 function grokPanel() {
   const g = S.grok;
   const key = h('p', { class: 'small' });
+  const showBtn = h('button', { type: 'button', onclick: () => withBusy(showBtn, 'Loading…', async () => {
+    try { const k = await call('/api/grok'); fill(key, 'Header: ', h('code', { style: 'overflow-wrap:anywhere' }, `Authorization: Bearer ${k.key}`)); } catch (e) { toast(e.message, { error: true }); }
+  }) }, 'Show key');
+  const testBtn = g.enabled && h('button', { type: 'button', onclick: () => withBusy(testBtn, 'Sending…', async () => {
+    try { await call('/api/grok/test', {}); toast('Test message sent'); } catch (err) { toast(err.message, { error: true }); }
+  }) }, 'Send a test');
   return h('section', { class: 'machines' }, h('h3', {}, 'Grok bot'),
     h('p', { class: g.error ? 'small warn' : 'small muted' }, !g.enabled ? 'No webhook is set.' : g.error ? `Messages are not getting through: ${g.error}. They will be sent again.` : 'It is told when an agent needs you, and gets the rundown when a run ends.'),
     h('p', { class: 'small' }, g.publicUrl ? ['To reply from Grok, add this MCP server to the bot: ', h('code', {}, `${g.publicUrl}/mcp`)] : 'To reply from Grok, open this page through your tunnel once so it learns its public address.'),
-    key, h('div', { class: 'row' },
-      h('button', { type: 'button', onclick: async () => { try { const k = await call('/api/grok'); fill(key, 'Header: ', h('code', { style: 'overflow-wrap:anywhere' }, `Authorization: Bearer ${k.key}`)); } catch (e) { toast(e.message); } } }, 'Show key'),
-      g.enabled && h('button', { type: 'button', onclick: async (e) => { e.target.disabled = true; try { await call('/api/grok/test', {}); toast('Test message sent'); } catch (err) { toast(err.message); } e.target.disabled = false; } }, 'Send a test')));
+    key, h('div', { class: 'row' }, showBtn, testBtn));
 }
 
 function machinesPanel(d) {
@@ -411,26 +767,44 @@ function machinesPanel(d) {
     m.reachable ? ` ${m.projects} project${m.projects === 1 ? '' : 's'}${m.running == null ? '' : `, ${m.running} running`}${m.load?.memoryAvailableGb == null ? '' : `, ${Math.round(m.load.memoryAvailableGb)} GB memory free`}, ${m.room.room ? `room for ${m.room.ceiling - m.room.running} more` : `starting nothing new: ${m.room.why}`}` : ` ${m.error ?? 'not answering'}`));
   const days = Math.ceil((S.t3.expiresAt - Date.now()) / 864e5);
   const paste = h('input', { type: 'url', placeholder: 'http://127.0.0.1:4190/t3/callback?...' });
-  const act = async (path, body, msg) => { try { await call(path, body); d.close(); toast(msg); await refresh(true); } catch (e) { toast(e.message); } };
+  const act = (btn, busyText, path, body, msg, extras = []) => withBusy(btn, busyText, async () => {
+    try { await call(path, body); d.close(); toast(msg); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
+  }, extras);
+  const discBtn = h('button', { type: 'button', onclick: () => act(discBtn, 'Disconnecting…', '/api/t3/disconnect', {}, 'Disconnected') }, 'Disconnect');
+  const finishBtn = h('button', { type: 'submit' }, 'Finish connecting');
   return h('section', { class: 'machines' }, h('h3', {}, 'Machines'), h('ul', {}, S.machines.map(line)),
     S.t3.connected
-      ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, `Connected to T3 for ${days} more day${days === 1 ? '' : 's'}.`), h('button', { type: 'button', onclick: () => act('/api/t3/disconnect', {}, 'Disconnected') }, 'Disconnect'))
+      ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, `Connected to T3 for ${days} more day${days === 1 ? '' : 's'}.`), discBtn)
       : [h('p', { class: 'small muted' }, 'Connect to T3 once so approved issues can also run on your other linked machines.'),
         h('p', {}, h('a', { href: '/t3/connect', target: local ? null : '_blank', rel: 'noopener' }, 'Connect to T3')),
-        !local && h('form', { onsubmit: (e) => { e.preventDefault(); void act('/api/t3/finish', { url: paste.value }, 'Connected. Reading your other machines.'); } },
-          h('label', { class: 'field' }, h('span', {}, 'After approving, the page will not load. Paste its address here'), paste), h('button', {}, 'Finish connecting'))]);
+        !local && h('form', { onsubmit: (e) => { e.preventDefault(); void act(finishBtn, 'Connecting…', '/api/t3/finish', { url: paste.value }, 'Connected. Reading your other machines.', [paste]); } },
+          h('label', { class: 'field' }, h('span', {}, 'After approving, the page will not load. Paste its address here'), paste), finishBtn)]);
 }
 
-$('#refresh').addEventListener('click', () => call('/api/sync', {}).then(() => refresh(true)).catch((e) => toast(e.message)));
+const refreshBtn = $('#refresh');
+refreshBtn.addEventListener('click', () => withBusy(refreshBtn, 'Syncing…', async () => {
+  try { await call('/api/sync', {}); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
+}));
+
 $('#open-settings').addEventListener('click', () => {
+  if (!S) return;
   const d = $('#settings');
   const s = S.settings;
   const num = (id, label, v, auto) => h('label', { class: 'field' }, h('span', {}, label), h('input', { id, type: 'number', min: '1', max: '50', value: String(v ?? ''), required: !auto, placeholder: auto ?? '' }));
   const limitOf = (m) => { const v = $(`#s-m-${m.id}`).value; return [m.id, v ? Number(v) : null]; };
   const paused = h('input', { type: 'checkbox', checked: s.paused });
-  fill(d, h('form', { onsubmit: async (e) => {
+  const saveBtn = h('button', { class: 'primary', type: 'submit' }, 'Save');
+  const cancelBtn = h('button', { type: 'button', onclick: () => d.close() }, 'Cancel');
+  fill(d, h('form', { onsubmit: (e) => {
     e.preventDefault();
-    try { await call('/api/settings', { manager: $('#s-manager').value, maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked, machineLimits: { ...s.machineLimits, ...Object.fromEntries(S.machines.map(limitOf)) } }); d.close(); await refresh(true); } catch (err) { toast(err.message); }
+    void withBusy(saveBtn, 'Saving…', async () => {
+      try {
+        await call('/api/settings', { manager: $('#s-manager').value, maxRunning: Number($('#s-max').value), maxPerRepo: Number($('#s-repo').value), paused: paused.checked, machineLimits: { ...s.machineLimits, ...Object.fromEntries(S.machines.map(limitOf)) } });
+        d.close();
+        toast('Settings saved');
+        await refresh(true);
+      } catch (err) { toast(err.message, { error: true }); }
+    }, [cancelBtn]);
   } }, h('h2', { style: 'font-size:18px' }, 'Settings'),
   h('label', { class: 'field' }, h('span', {}, 'Approved issues are run by'), h('select', { id: 's-manager' }, h('option', { value: 'orchestrator', selected: s.manager === 'orchestrator' }, 'Neon Orchestrator'), h('option', { value: 'single', selected: s.manager === 'single' }, 'One thread each, no orchestrator'))),
   num('s-max', 'Agents working at once', s.maxRunning), num('s-repo', 'Agents per project', s.maxPerRepo),
@@ -438,28 +812,89 @@ $('#open-settings').addEventListener('click', () => {
   S.machines.map((m) => num(`s-m-${m.id}`, `Most at once on ${m.label}`, s.machineLimits[m.id], 'Automatic')),
   h('p', { class: 'small muted' }, 'Automatic starts more while memory, processor and disk allow, and holds back when they are short. A number here is an upper limit on top of that.'),
   h('label', { class: 'row' }, paused, 'Pause: queue approvals but start nothing new'),
-  h('div', { class: 'row' }, h('button', { class: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'))), machinesPanel(d), grokPanel());
+  h('div', { class: 'row' }, saveBtn, cancelBtn)), machinesPanel(d), grokPanel());
   d.showModal();
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || view === 'jobs' || $('#settings').open) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || view === 'jobs' || $('#settings').open || !S) return;
   if (e.target.matches('textarea, select, input:not([type=checkbox])')) { if (e.key === 'Escape') e.target.blur(); return; }
   const act = { j: () => step(1), k: () => step(-1), a: () => $('#do-approve')?.click(), l: () => $('#do-later')?.click(), x: () => $('#do-close')?.click(), c: () => $('#comment')?.focus(), '/': () => { $('.filters details').open = true; $('#q').focus(); } }[e.key];
   if (act) { e.preventDefault(); act(); }
 });
 
-async function refresh(force) {
-  const next = await call(`/api/state${S && !force ? `?rev=${S.rev}` : ''}`);
+/* ---------- state sync & polling ---------- */
+async function refresh(force = false, quiet = false) {
+  const next = await call(`/api/state${S && !stale && !force ? `?rev=${S.rev}` : ''}`, null, { quiet });
+  conn = 'online';
+  failCount = 0;
+  lastError = '';
+  const wasStale = stale;
+  stale = false;
   if (next.unchanged) return drawFrame();
+  const hadState = Boolean(S);
   const before = S?.issues.find((i) => i.id === current)?.ai;
   S = next;
-  draw();
+  store.set('state_cache', next);
+  draw(!hadState);
   // Redraw the open issue only when its sorting first arrives, so typed text is never lost.
   if (current && view !== 'jobs' && !before && S.issues.find((i) => i.id === current)?.ai && !$('#note')?.value) drawDetail();
 }
-async function poll() {
-  try { await refresh(); } catch (e) { $('#status').textContent = `Cannot reach the server: ${e.message}`; }
-  setTimeout(poll, document.hidden ? 30_000 : 4000);
+
+let pollTimer = null;
+let pollInFlight = false;
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (!navigator.onLine) return;
+  const base = document.hidden ? 30_000 : 4000;
+  const delay = failCount ? Math.min(30_000, 4000 * (2 ** Math.min(failCount, 3))) : base;
+  pollTimer = setTimeout(() => void runPoll(false), delay);
 }
-poll();
+
+async function runPoll(force = false) {
+  if (pollInFlight) return;
+  if (!navigator.onLine) {
+    conn = 'offline';
+    drawFrame();
+    return;
+  }
+  pollInFlight = true;
+  clearTimeout(pollTimer);
+  try {
+    const quiet = Boolean(S) && !stale && !force;
+    await refresh(force, quiet);
+  } catch (e) {
+    if (!isAbort(e)) {
+      failCount += 1;
+      lastError = e.message;
+      conn = navigator.onLine ? 'reconnecting' : 'offline';
+      drawFrame();
+      if (!S) drawBootError(e.message);
+    }
+  } finally {
+    pollInFlight = false;
+    schedulePoll();
+  }
+}
+
+function triggerPoll(force = false) {
+  conn = navigator.onLine ? 'connecting' : 'offline';
+  drawFrame();
+  return runPoll(force);
+}
+
+window.addEventListener('online', () => { failCount = 0; void triggerPoll(true); });
+window.addEventListener('offline', () => { clearTimeout(pollTimer); conn = 'offline'; drawFrame(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) void runPoll(false); });
+
+/* ---------- boot ---------- */
+const cachedState = store.get('state_cache', null);
+if (cachedState && Array.isArray(cachedState.issues) && Array.isArray(cachedState.jobs) && cachedState.status && cachedState.settings && Array.isArray(cachedState.machines) && cachedState.t3) {
+  S = cachedState;
+  stale = true;
+  draw(true);
+} else {
+  drawFrame();
+  drawBootSkeleton();
+}
+void runPoll(true);

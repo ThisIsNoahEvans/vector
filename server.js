@@ -12,6 +12,7 @@ import { createNotifier } from './lib/notify.js';
 import { createGrok } from './lib/grok.js';
 import { createMcp } from './lib/mcp.js';
 import { run } from './lib/run.js';
+import { sendResponse, sendStatic } from './lib/http.js';
 import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -172,10 +173,7 @@ async function fromGrok(req, path, send) {
 
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
-  const send = (code, data, type = 'application/json') => {
-    res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
-    res.end(type === 'application/json' ? JSON.stringify(data) : data);
-  };
+  const send = (code, data, type = 'application/json') => sendResponse(req, res, code, data, type);
   res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
@@ -195,7 +193,7 @@ async function handle(req, res) {
   }
   const path = url.pathname === '/' ? '/index.html' : url.pathname;
   if (path === '/style.css' || path.startsWith('/fonts/') || signedIn(req)) {
-    if (req.method === 'GET' && FILES.has(path)) return send(200, readFileSync(join(ROOT, 'public', path)), TYPES[extname(path)]);
+    if (req.method === 'GET' && FILES.has(path)) return sendStatic(req, res, join(ROOT, 'public', path), TYPES[extname(path)], { immutable: path.startsWith('/fonts/') });
   } else if (!path.startsWith('/api/')) {
     res.writeHead(303, { location: '/login' });
     return res.end();

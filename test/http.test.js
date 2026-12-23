@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { pickEncoding, etagMatches, sendResponse, sendStatic } from '../lib/http.js';
+
+function fakeRes() {
+  return {
+    code: null,
+    headers: {},
+    body: null,
+    writeHead(code, headers) { this.code = code; this.headers = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])); },
+    end(buf) { this.body = buf ?? null; },
+  };
+}
+
+test('pickEncoding prefers br over gzip and skips non-compressible types', () => {
+  assert.equal(pickEncoding('gzip, deflate, br', 'application/json'), 'br');
+  assert.equal(pickEncoding('gzip, deflate', 'text/css; charset=utf-8'), 'gzip');
+  assert.equal(pickEncoding('br, gzip', 'font/woff2'), null);
+  assert.equal(pickEncoding('', 'application/json'), null);
+});
+
+test('sendResponse compresses large JSON responses and leaves tiny ones plain', () => {
+  const small = fakeRes();
+  sendResponse({ headers: { 'accept-encoding': 'br, gzip' } }, small, 200, { rev: 1, unchanged: true });
+  assert.equal(small.code, 200);
+  assert.equal(small.headers['content-encoding'], undefined);
+  assert.equal(small.headers.vary, 'Accept-Encoding');
+
+  const bigData = { items: Array.from({ length: 40 }, (_, i) => ({ id: i, title: `Issue number ${i} with description` })) };
+  const brRes = fakeRes();
+  sendResponse({ headers: { 'accept-encoding': 'gzip, br' } }, brRes, 200, bigData);
+  assert.equal(brRes.headers['content-encoding'], 'br');
+  assert.deepEqual(JSON.parse(brotliDecompressSync(brRes.body).toString('utf8')), bigData);
+
+  const gzRes = fakeRes();
+  sendResponse({ headers: { 'accept-encoding': 'gzip' } }, gzRes, 200, bigData);
+  assert.equal(gzRes.headers['content-encoding'], 'gzip');
+  assert.deepEqual(JSON.parse(gunzipSync(gzRes.body).toString('utf8')), bigData);
+});
+
+test('sendStatic sets ETag, handles 304 Not Modified, and caches fonts immutably', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-http-'));
+  try {
+    const jsPath = join(dir, 'app.js');
+    const jsBody = 'export const msg = "hello world";\n'.repeat(40);
+    writeFileSync(jsPath, jsBody);
+
+    const r1 = fakeRes();
+    sendStatic({ headers: { 'accept-encoding': 'gzip' } }, r1, jsPath, 'text/javascript; charset=utf-8');
+    assert.equal(r1.code, 200);
+    assert.equal(r1.headers['cache-control'], 'no-cache');
+    assert.equal(r1.headers['content-encoding'], 'gzip');
+    assert.ok(r1.headers.etag);
+    assert.equal(gunzipSync(r1.body).toString('utf8'), jsBody);
+
+    const r2 = fakeRes();
+    sendStatic({ headers: { 'if-none-match': `W/${r1.headers.etag}`, 'accept-encoding': 'gzip' } }, r2, jsPath, 'text/javascript; charset=utf-8');
+    assert.equal(r2.code, 304);
+    assert.equal(r2.body, null);
+
+    const fontPath = join(dir, 'font.woff2');
+    writeFileSync(fontPath, Buffer.alloc(1024, 7));
+    const rf = fakeRes();
+    sendStatic({ headers: { 'accept-encoding': 'br, gzip' } }, rf, fontPath, 'font/woff2', { immutable: true });
+    assert.equal(rf.code, 200);
+    assert.equal(rf.headers['cache-control'], 'public, max-age=31536000, immutable');
+    assert.equal(rf.headers['content-encoding'], undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('etagMatches handles wildcards, weak tags, and lists', () => {
+  assert.equal(etagMatches('"abc"', '"abc"'), true);
+  assert.equal(etagMatches('W/"abc"', '"abc"'), true);
+  assert.equal(etagMatches('"def", "abc"', '"abc"'), true);
+  assert.equal(etagMatches('*', '"abc"'), true);
+  assert.equal(etagMatches('"def"', '"abc"'), false);
+});
