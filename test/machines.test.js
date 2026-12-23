@@ -69,7 +69,9 @@ test('work moves to another machine when the best one is full, unless it needs t
 test('work that needs Windows goes there when it can', () => {
   const list = [machine({ id: 'pc' }), machine({ id: 'win', os: 'windows', kind: 'laptop' })];
   assert.equal(rank(list, { needsOs: 'windows' })[0].id, 'win');
-  assert.match(rank([list[0]], { needsOs: 'windows' })[0].reasons.join(), /is not windows/);
+  const [wrong] = rank([list[0]], { needsOs: 'windows' });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.reasons.join(), /requires Windows/);
 });
 test('remote accounts drop signed-out ones and borrow limits by name', () => {
   const p = (id, name, ok) => ({ providerInstanceId: id, driverKind: 'claudeAgent', displayName: name, canRunChildTask: ok, models: [{ id: 'claude-opus-5-6', options: [{ id: 'ultracode', values: [true] }, { id: 'effort', values: ['low', 'high'], default: 'low' }] }] });
