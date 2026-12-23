@@ -8,7 +8,7 @@ A local web page for deciding what happens to open GitHub issues across every T3
 - Settings can switch to one unsupervised thread per issue instead.
 - Approval covers build, merge and deploy; the exact brief is in `lib/prompt.js`.
 - The model comes from the `model-routing-guide` skill. Its `score.py` ranks the live accounts using its `models.json`, so edit that file to change the routing. Models it bans cannot be suggested, picked or registered.
-- The machine is picked from your linked T3 environments (`rankMachines` in `lib/machines.js`): it must answer, have the project and have a signed-in account, then always-on, lightly loaded machines win. Machine and model can both be changed, and anything left on its suggestion is decided again when the thread starts.
+- The machine is picked from your linked T3 environments (`rankMachines` in `lib/machines.js`): it must answer, have the project and have a signed-in account, then Triage prefers the requested OS and machines with room to start now. It sends each new issue to the machine with the fewest active approved issues, counting places reserved earlier in the same batch. Load and always-on status break ties. Machine and model can both be changed, and anything left on its suggestion is decided again when the thread starts.
 - Other machines need a one-time "Connect to T3" in Settings. The access is kept in `data/t3-access.json` and can be revoked in T3 under Authorized clients. Without it, everything runs on this PC.
 - Close, comment and reopen act on GitHub straight away. "Later" is stored only here.
 - In one-thread mode, threads that stop early are reminded up to three times, then listed under "Needs you".
