@@ -3,7 +3,7 @@ Description=Issue triage web app
 After=network-online.target t3code.service
 
 [Service]
-WorkingDirectory=%h/.t3/projects/issue-triage
+WorkingDirectory=%h/dev/triage
 ExecStart=/usr/bin/node server.js
 Environment=PORT=4190
 Environment=HOSTS=127.0.0.1,10.45.1.88
