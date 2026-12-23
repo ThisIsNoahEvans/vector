@@ -20,7 +20,7 @@ test('list offers one launch, respects pinned choices and joins later work to th
   t.after(() => db.close());
   db.exec("INSERT INTO runs (state, tried, created_at) VALUES ('active', '[]', 0)");
   const pc = { id: 'pc', os: 'linux', reachable: true, projects: new Map([['a/b', {}]]), accounts: [{ id: 'a' }] };
-  const machines = { all: () => [pc], get: () => pc, refresh() {}, threadUrl: () => 'url' };
+  const machines = { all: () => [pc], get: () => pc, refresh() {}, read: (env, threadId) => ({ thread: { threadId } }), threadUrl: () => 'url' };
   const jobs = createJobs({ db, machines, onChange() {} });
   const manager = createOrchestrator({ db, jobs, machines });
   const list = async () => (await manager.command({ action: 'list' })).issues;
@@ -37,6 +37,7 @@ test('list offers one launch, respects pinned choices and joins later work to th
   assert.deepEqual(rows.map(r => r.startNow), [true, false]);
   assert.deepEqual(rows[0].linkedJobs, [1, 2]);
   assert.equal(rows[0].use.model, pick.model);
+  await assert.rejects(manager.command({ action: 'started', job: 1, thread: 'shared', env: 'other' }), /another machine/);
   for (const job of [1, 2]) await manager.command({ action: 'started', job, thread: 'shared', env: 'pc', model: 'a/example' });
   assert.equal(jobs.roomOn('pc').running, 1);
   add(3, null);
@@ -46,4 +47,37 @@ test('list offers one launch, respects pinned choices and joins later work to th
   assert.equal(blocked.startNow, false);
   assert.equal(blocked.joinThread, undefined);
   assert.match(blocked.waitFor, /incompatible/);
+});
+
+test('machine-only picks survive omitted environments, mismatches and retries', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  db.exec("INSERT INTO runs (state, tried, created_at) VALUES ('active', '[]', 0)");
+  db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES ('a/b#1','a/b',1,?,'h')")
+    .run(JSON.stringify({ title: 'Fix', prs: [] }));
+  const remote = { id: 'remote', os: 'linux', reachable: false, projects: new Map([['a/b', { root: '/repo', projectId: 'p' }]]),
+    accounts: [{ id: 'a', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: { id: 'effort', values: ['medium', 'high'] } }] }] };
+  const machines = { localId: 'pc', all: () => [remote], get: id => id === 'remote' ? remote : null,
+    refresh() {}, threadUrl: () => 'url', read(env, threadId) {
+      assert.equal(env, 'remote');
+      return { thread: { threadId: 'worker' } };
+    } };
+  const jobs = createJobs({ db, machines, onChange() {} });
+  const manager = createOrchestrator({ db, jobs, machines });
+  await jobs.approve('a/b#1', { pick: { env: 'remote' } });
+  jobs.set(1, { run_id: 1 });
+  const row = async () => (await manager.command({ action: 'list' })).issues[0];
+  assert.equal((await row()).startNow, false);
+  remote.reachable = true;
+  const { use } = await row();
+  assert.equal(use.fixed, true);
+  assert.equal(use.modelFixed, false);
+  assert.equal(use.environmentId, 'remote');
+  const started = { action: 'started', job: 1, thread: 'worker' };
+  await assert.rejects(manager.command({ ...started, env: 'pc' }), /another machine/);
+  await assert.rejects(manager.command({ ...started, thread: 'wrong' }), /verify/);
+  assert.equal(jobs.all()[0].state, 'queued');
+  await manager.command(started);
+  await assert.rejects(manager.command({ ...started, env: 'pc' }), /another machine/);
+  assert.equal(jobs.all()[0].pick.requiredEnv, 'remote');
 });
