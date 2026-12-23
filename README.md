@@ -5,6 +5,7 @@ A local web page for deciding what happens to open GitHub issues across every T3
 - Reads open issues for each T3 project with a GitHub remote, every ten minutes.
 - Sorts new or changed issues with Claude Sonnet (`lib/classify.js`): type, how far an agent can get, plain summary, suggestion, difficulty and risks. Calls go through the account's own `ANTHROPIC_BASE_URL`, so Veil still applies.
 - Approve hands the issue to a Gemini Neon Orchestrator thread (`lib/orchestrator.js`), which starts and supervises the worker threads until everything is finished, then writes a rundown. It reports back through `bin/triage`. The server wakes it every 20 minutes and starts a new one, up to four in all, if it dies.
+- In orchestrator mode, explicit GitHub issue references in titles, bodies and synced comments group approved unfinished jobs in the same run. One worker gets all their briefs and opens one PR per repository. Later approvals can join an existing worker. Conflicting machine or model choices hold the group for coordination.
 - Settings can switch to one unsupervised thread per issue instead.
 - Approval covers build, merge and deploy; the exact brief is in `lib/prompt.js`.
 - The model comes from the `model-routing-guide` skill. Its `score.py` ranks the live accounts using its `models.json`, so edit that file to change the routing. Models it bans cannot be suggested, picked or registered.
