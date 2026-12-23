@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextState } from '../lib/jobs.js';
 import { readMarker, workerPrompt } from '../lib/prompt.js';
-import { parseTiers, candidates, allowed, effortFor } from '../lib/routing.js';
+import { allowed, route } from '../lib/routing.js';
 import { fromCache, onPaceToRunOut } from '../lib/usage.js';
 import { openDb, setSettings, getSettings } from '../lib/db.js';
 
@@ -35,23 +35,23 @@ test('the worker prompt carries the note and any open question', () => {
   assert.match(p, /Use blue/); assert.match(p, /Which colour\?/); assert.match(p, /Closes #4/);
 });
 
-const guide = `| **1–2** | **Tier 4 — Light** | \`1.0x\` | \`gpt-6-luna\`, newest \`claude-haiku-*\` |
-| **3–5** | **Tier 3 — Focused** | \`2.5x\` | \`gemini-4-hydrogen\` |
-| **6–7** | **Tier 2 — Strong** | \`5.0x\` | newest \`claude-sonnet-*\` |
-| **8–10** | **Tier 1 — Deep** | \`10.0x\` | newest \`claude-opus-*\` |`;
 const effort = { id: 'effort', values: ['low', 'medium', 'high'] };
-test('candidates follow the guide: newest only, each family through its own provider', () => {
-  const m = (...ids) => ids.map((id) => ({ id, effort }));
-  const got = candidates([
-    { id: 'c', driver: 'claudeAgent', models: m('claude-opus-5-5', 'claude-opus-5-6', 'claude-haiku-5-5') },
-    { id: 'g', driver: 'antigravity', models: m('claude-opus-5-5', 'gemini-4-hydrogen') },
-    { id: 'o', driver: 'opencode', models: m('gpt-6-luna') },
-  ], parseTiers(guide), 'high').map((x) => `${x.account}/${x.model}/${x.tier}`).sort();
-  assert.deepEqual(got, ['c/claude-haiku-5-5/4', 'c/claude-opus-5-6/1', 'g/gemini-4-hydrogen/3']);
+const m = (...ids) => ids.map((id) => ({ id, effort }));
+const acc = (id, driver, models, over) => ({ id, label: id, driver, models: m(...models), ...over });
+test('routing follows the guide: newest only, own provider only, Carbon never', async () => {
+  const accs = [acc('c', 'claudeAgent', ['claude-opus-5-5', 'claude-opus-5-6', 'claude-opus-6']), acc('g', 'antigravity', ['claude-opus-5-5', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-5-neon']), acc('o', 'opencode', ['gpt-6-luna']), acc('x', 'codex', ['gpt-6.2-astra', 'gpt-6.3-astra'])];
+  const { ranked } = await route(accs, 8);
+  assert.deepEqual(ranked.map((r) => r.model).sort(), ['claude-opus-6', 'gemini-5-neon', 'gpt-6.3-astra']);
+  assert.equal((await route([acc('g', 'antigravity', ['gemini-4-carbon'])], 6)).ranked.length, 0);
+  assert.equal(allowed('antigravity', 'gemini-4-carbon'), false);
   assert.equal(allowed('cursor', 'grok-4.7'), false);
-  assert.throws(() => parseTiers('no table'));
 });
-test('high stakes raise effort', () => { assert.equal(effortFor(4), 'medium'); assert.equal(effortFor(4, 2), 'high'); });
+test('quota about to be lost is used first, and a batch is shared out', async () => {
+  const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
+  const two = [acc('fresh', 'claudeAgent', ['claude-opus-5-6'], { weeklyUsedPct: 10, weeklyResetsAt: inHours(160) }), acc('ending', 'claudeAgent', ['claude-opus-5-6'], { weeklyUsedPct: 25, weeklyResetsAt: inHours(24) })];
+  assert.equal((await route(two, 8)).ranked[0].account, 'ending');
+  assert.equal((await route(two, 8, 0, { ending: 9 })).ranked[0].account, 'fresh');
+});
 
 test('limits older than fifteen minutes count as unknown', () => {
   const t = Date.parse('2026-12-23T12:00:00Z');

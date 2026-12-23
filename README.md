@@ -7,7 +7,7 @@ A local web page for deciding what happens to open GitHub issues across every T3
 - Approve hands the issue to a Gemini Neon Orchestrator thread (`lib/orchestrator.js`), which starts and supervises the worker threads until everything is finished, then writes a rundown. It reports back through `bin/triage`. The server wakes it every 20 minutes and starts a new one, up to four in all, if it dies.
 - Settings can switch to one unsupervised thread per issue instead.
 - Approval covers build, merge and deploy; the exact brief is in `lib/prompt.js`.
-- The model comes from the `model-routing-guide` skill. The tier table is read from its `SKILL.md` and scored by its `score.py`, so edit the guide to change the routing.
+- The model comes from the `model-routing-guide` skill. Its `score.py` ranks the live accounts using its `models.json`, so edit that file to change the routing. Models it bans cannot be suggested, picked or registered.
 - The machine is picked from your linked T3 environments (`rankMachines` in `lib/machines.js`): it must answer, have the project and have a signed-in account, then always-on, lightly loaded machines win. Machine and model can both be changed, and anything left on its suggestion is decided again when the thread starts.
 - Other machines need a one-time "Connect to T3" in Settings. The access is kept in `data/t3-access.json` and can be revoked in T3 under Authorized clients. Without it, everything runs on this PC.
 - Close, comment and reopen act on GitHub straight away. "Later" is stored only here.
