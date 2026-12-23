@@ -86,3 +86,9 @@ test('one live job per issue, and settings are validated', () => {
   assert.deepEqual(getSettings(db).machineLimits, { pc: 3 });
   assert.equal(getSettings(db).maxRunning, 2);
 });
+
+test('worker discovery keeps confirmed defects outside the proposal limit and requires approval', () => {
+  const prompt = workerPrompt({ issue: { url: 'u', number: 4 }, repo: 'a/b', base: 'main' });
+  for (const phrase of ['each confirmed', 'zero to two', 'Improvement:', 'Idea:', 'whole new modules',
+    'open and closed', 'separate owner approval']) assert.ok(prompt.includes(phrase), phrase);
+});
