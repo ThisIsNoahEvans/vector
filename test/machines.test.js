@@ -17,13 +17,35 @@ test('only machines that answer and have the project qualify, with the reason sh
   assert.deepEqual(r.map((m) => [m.id, m.ok]), [['good', true], ['off', false], ['empty', false], ['signedout', false]]);
   assert.equal(r.find((m) => m.id === 'empty').reasons[0], 'does not have this project');
 });
-test('an always-on machine beats a laptop until it is loaded', () => {
+test('an always-on machine wins a tie but yields to a less busy laptop', () => {
   const laptop = machine({ id: 'laptop', kind: 'laptop' });
   assert.equal(rank([laptop, machine({ id: 'pc' })])[0].id, 'pc');
   const jobs = [1, 2, 3].map(() => ({ state: 'running', pick: { env: 'pc' } }));
   assert.equal(rank([laptop, machine({ id: 'pc' })], { jobs })[0].id, 'laptop');
   assert.equal(rank([laptop, machine({ id: 'pc', load: { memoryAvailableGb: 1 } })])[0].id, 'laptop');
 });
+test('automatic starts spread across machines within a batch despite different memory ceilings', () => {
+  const list = [
+    machine({ id: 'pc', local: true, load: { memoryAvailableGb: 32 } }),
+    machine({ id: 'book', kind: 'laptop', load: { memoryAvailableGb: 4.1 } }),
+    machine({ id: 'mac', kind: 'laptop', load: { memoryAvailableGb: 8 } }),
+  ];
+  const jobs = [];
+  for (let i = 0; i < 6; i++) {
+    const [next] = rank(list, { jobs });
+    jobs.push({ state: 'starting', pick: { env: next.id } });
+    if (i === 2 || i === 5) {
+      for (const m of list) assert.equal(jobs.filter((j) => j.pick.env === m.id).length, jobs.length / 3);
+    }
+  }
+});
+
+test('a settling machine yields even when it has fewer jobs', () => {
+  const list = [machine({ id: 'pc', local: true, load: { pressure: { cpu: 'elevated' } } }), machine({ id: 'book', kind: 'laptop' })];
+  const jobs = ['pc', 'book', 'book'].map((env) => ({ state: 'running', pick: { env } }));
+  assert.equal(rank(list, { jobs })[0].id, 'book');
+});
+
 test('a machine takes agents in steps, within its memory, its health and the limit set for it', () => {
   const load = { memoryAvailableGb: 16, memoryTotalGb: 32, diskFreeGb: 50, cpuUsedPercent: 10, pressure: { memory: 'none', disk: 'elevated' } };
   const at = (over, opts) => capacity(machine({ id: 'pc', load: { ...load, ...over } }), opts);
