@@ -165,6 +165,7 @@ async function handle(req, res) {
 
 for (const host of HOSTS) {
   http.createServer((req, res) => handle(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }))
+    .on('error', (e) => { console.error(`${host}: ${e.message}`); if (host === '127.0.0.1') process.exit(1); }) // the LAN address may change; keep serving this PC
     .listen(PORT, host, () => console.log(`http://${host}:${PORT}`));
 }
 
