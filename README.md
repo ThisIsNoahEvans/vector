@@ -25,8 +25,8 @@ Replies come back through MCP at `/mcp` (tools `waiting`, `progress`, `answer`) 
     systemctl --user daemon-reload && systemctl --user enable --now issue-triage
     npm test
 
-Open http://127.0.0.1:4190 on this PC. Other machines need the key in `data/access-key`. The LAN address is plain HTTP and is set by `HOSTS` in the unit file.
+Open http://127.0.0.1:4190 on this PC. Machines on the LAN need the key in `data/access-key`. The LAN address is plain HTTP and is set by `HOSTS` in the unit file.
 
-`PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors still need the key.
+`PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors need no key, so the proxy must do its own sign-in: anyone it lets through can approve issues. `/mcp` and `/hooks/answer` always need the Grok key.
 
 State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.

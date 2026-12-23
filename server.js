@@ -36,7 +36,7 @@ const notifier = createNotifier({ db, jobs, publicUrl, onChange });
 const grok = createGrok({ db, jobs, notifier });
 const work = async () => { await orchestrator.assign(); jobs.pump(); };
 
-/* Access: this machine is trusted; anything else needs the key, kept as a cookie. */
+/* Access: this machine and the listed proxies are trusted; anything else needs the key, kept as a cookie. */
 const keyFile = join(DATA, 'access-key');
 mkdirSync(DATA, { recursive: true, mode: 0o700 });
 if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(24).toString('base64url'), { mode: 0o600 });
@@ -48,9 +48,9 @@ const digest = (s) => createHash('sha256').update(s).digest();
 const session = digest(`session:${key}`).toString('hex');
 const same = (a, b) => timingSafeEqual(digest(a), digest(b));
 const isLocal = (req) => ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress);
-const signedIn = (req) => isLocal(req) || same(req.headers.cookie?.match(/(?:^|; )triage=([^;]+)/)?.[1] ?? '', session);
+const signedIn = (req) => isLocal(req) || viaProxy(req) || same(req.headers.cookie?.match(/(?:^|; )triage=([^;]+)/)?.[1] ?? '', session);
 // Refusing unknown Host names stops another website reaching this server through DNS rebinding.
-// A listed proxy (the Cloudflare tunnel) passes on its own public name, and its visitors still need the key.
+// A listed proxy (the Cloudflare tunnel) passes on its own public name. It has already signed its visitors in, so they need no key.
 const viaProxy = (req) => PROXIES.includes(req.socket.remoteAddress.replace(/^::ffff:/, ''));
 const isHttps = (req) => viaProxy(req) && req.headers['x-forwarded-proto'] === 'https';
 const hostOk = (req) => viaProxy(req) || [...HOSTS, 'localhost'].some((h) => req.headers.host === `${h}:${PORT}`);
