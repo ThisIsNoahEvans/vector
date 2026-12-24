@@ -88,6 +88,51 @@ test('machine-only picks survive omitted environments, mismatches and retries', 
   await assert.rejects(manager.command({ ...started, env: 'pc' }), /another machine/);
 });
 
+test('a worker registered away from the suggested machine keeps both and an optional reason', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  db.exec("INSERT INTO runs (state, tried, created_at) VALUES ('active', '[]', 0)");
+  const hosts = ['pc', 'mac'].map(id => ({ id, label: id.toUpperCase(), os: 'linux', reachable: true, projects: new Map([['a/b', {}]]), accounts: [{ id: 'a' }] }));
+  const machines = { localId: 'pc', all: () => hosts, get: id => hosts.find(h => h.id === id), refresh() {},
+    read: (env, threadId) => ({ thread: { threadId } }), threadUrl: () => 'url' };
+  const jobs = createJobs({ db, machines, onChange() {} });
+  const manager = createOrchestrator({ db, jobs, machines });
+  for (const n of [1, 2, 3]) {
+    db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES (?, 'a/b', ?, ?, 'h')")
+      .run('a/b#' + n, n, JSON.stringify({ title: 'Fix', prs: [] }));
+    db.prepare("INSERT INTO jobs (issue_id, state, auto, created_at, run_id, pick, note) VALUES (?, 'queued', 0, 0, 1, ?, '')")
+      .run('a/b#' + n, JSON.stringify({ env: 'pc', model: 'example', account: 'a', requiredEnv: null }));
+  }
+  const job = n => jobs.all().find(j => j.id === n);
+  await manager.command({ action: 'list' });
+  assert.deepEqual(job(1).suggested, { env: 'pc', label: 'PC' });
+
+  const started = { action: 'started', job: 1, thread: 'one', env: 'mac' };
+  assert.match((await manager.command(started)).hint, /--why/);
+  assert.equal(job(1).override_reason, null);
+  assert.deepEqual(await manager.command({ ...started, why: '  PC cannot\n sign ' }), { ok: true });
+  await manager.command(started); // registering again keeps the reason
+  assert.equal(job(1).override_reason, 'PC cannot sign');
+  assert.equal(job(1).suggested.env, 'pc');
+  assert.equal(job(1).pick.env, 'mac');
+  await manager.command({ ...started, thread: 'back', env: 'pc' });
+  assert.equal(job(1).override_reason, null);
+
+  // An ordinary launch records no reason, even if one is offered.
+  await manager.command({ action: 'started', job: 2, thread: 'two', env: 'pc', why: 'not a change' });
+  assert.equal(job(2).override_reason, null);
+
+  // Older running jobs have no suggestion; a replacement is compared with the machine it left.
+  jobs.set(3, { state: 'running', thread_id: 'old', suggested: null });
+  assert.equal(job(3).suggested, null);
+  await manager.command({ action: 'started', job: 3, thread: 'new', env: 'mac', why: 'PC offline' });
+  assert.deepEqual([job(3).suggested.env, job(3).override_reason], ['pc', 'PC offline']);
+
+  // The owner's pin still wins, reason or not.
+  jobs.set(2, { pick: JSON.stringify({ env: 'pc', requiredEnv: 'pc' }) });
+  await assert.rejects(manager.command({ action: 'started', job: 2, thread: 'two', env: 'mac', why: 'faster' }), /another machine/);
+});
+
 import { createMachines } from '../lib/machines.js';
 
 for (const mismatch of [false, true]) test('pinned group launches once through T3 and ' +

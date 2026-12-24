@@ -186,6 +186,7 @@ main { min-height: 0; }
 .jobs h2:first-child { margin-top: 0; }
 .job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; padding: 12px 0; border-bottom: 1px solid var(--line); transition: opacity .15s ease; }
 .job b { font-weight: 550; overflow-wrap: anywhere; }
+.job .moved { overflow-wrap: anywhere; }
 label.row { flex-wrap: nowrap; }
 .job .row { justify-content: flex-end; }
 .job form { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 6px; }
