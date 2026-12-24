@@ -194,6 +194,7 @@ function drawFrame() {
   const statusEl = $('#status');
   const refreshBtn = $('#refresh');
   const settingsBtn = $('#open-settings');
+  const priorityBtn = $('#open-priority');
 
   if (!S) {
     dot.className = `conn-dot ${conn === 'offline' || failCount > 0 ? 'is-offline' : 'is-busy'}`;
@@ -201,12 +202,18 @@ function drawFrame() {
     statusEl.title = lastError || '';
     refreshBtn.disabled = true;
     settingsBtn.disabled = true;
+    priorityBtn.disabled = true;
     drawNetBanner();
     updateNetBar();
     return;
   }
 
   settingsBtn.disabled = false;
+  priorityBtn.disabled = !S.accounts?.length;
+  const first = S.settings.accountPriority ?? [];
+  priorityBtn.classList.toggle('is-set', first.length > 0);
+  priorityBtn.textContent = first.length ? `${first[0].label} first${first.length > 1 ? `, +${first.length - 1}` : ''}` : 'Priority';
+  priorityBtn.setAttribute('aria-label', first.length ? `Account priority: ${first.map((p) => p.label).join(', then ')}` : 'Account priority');
   const jobs = S.jobs.filter((j) => !['done', 'cancelled'].includes(j.state));
   const need = jobs.filter((j) => j.state === 'needs_you').length;
   const tab = (id, name, n, extra) => h('button', { type: 'button', 'aria-current': view === id ? 'page' : null, onclick: () => go(id) }, name, h('span', { class: 'num' }, String(n)), extra);
@@ -522,7 +529,7 @@ function approvePanel(i) {
     const { account } = find();
     fill(why, `${m.label} ${env ? 'is your choice' : 'was picked'}: ${m.reasons.join(', ')}. `,
       account ? `${account.label} has ${account.weeklyUsedPct == null ? 'unknown usage' : `used ${Math.round(account.weeklyUsedPct)}% of its week`}. ` : '',
-      fixed ? 'The model is your choice. ' : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
+      fixed ? 'The model is your choice. ' : best()?.priority != null ? `You put this account first, and your routing guide picks this model on it for difficulty ${i.ai?.c ?? 6} of 10. ` : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
       !fixed && plan.choice.weaker && 'Stronger models are out of quota, so it may struggle. ',
       env && reset);
   };
@@ -606,7 +613,8 @@ function approvePanel(i) {
     }
   }
 
-  pollPlan = () => {
+  pollPlan = (now = false) => {
+    if (now) checked = 0;
     if (recalc.disabled || !machine.isConnected || document.hidden) return;
     if (!navigator.onLine || failCount) {
       status.className = 'warn';
@@ -893,8 +901,141 @@ $('#open-settings').addEventListener('click', () => {
   d.showModal();
 });
 
+/* ---------- account priority ---------- */
+const clock = (t) => new Date(t).toLocaleString('en-GB', { ...(new Date(t).toDateString() === new Date().toDateString() ? {} : { weekday: 'short' }), hour: '2-digit', minute: '2-digit' });
+const ahead = (t) => t && Date.parse(t) > Date.now();
+
+/** One list with a line across it: accounts above the line are used first, in order, and the rest are left to the routing guide. */
+function openPriority() {
+  if (!S?.accounts) return;
+  const d = $('#priority');
+  const keyOf = (a) => `${a.driver}|${a.label}`;
+  const saved = new Map((S.settings.accountPriority ?? []).map((p) => [keyOf(p), p]));
+  // An account that is missing just now, such as on a sleeping laptop, keeps its place.
+  const missing = [...saved.values()].filter((p) => !S.accounts.some((a) => keyOf(a) === keyOf(p))).map((p) => ({ driver: p.driver, label: p.label, missing: true }));
+  const accounts = [...S.accounts, ...missing];
+  const said = h('p', { class: 'sr-only', role: 'status' });
+  const hint = h('li', { class: 'order-hint' }, 'Drag an account here to use it before all others.');
+  const line = h('li', { class: 'order-line' }, h('b', {}, 'Automatic'), h('span', { class: 'small muted' }, 'Your routing guide chooses'));
+  const list = h('ul', { class: 'order' }, hint, line);
+  const rows = accounts.map((a) => {
+    const p = saved.get(keyOf(a));
+    const used = (name, pct, at) => pct != null && `${name} ${Math.round(pct)}% used${ahead(at) ? `, resets ${clock(at)}` : ''}`;
+    const facts = [used('Session', a.sessionUsedPct, a.sessionResetsAt), used('Week', a.weeklyUsedPct, a.weeklyResetsAt)].filter(Boolean);
+    const back = [[a.sessionUsedPct, a.sessionResetsAt], [a.weeklyUsedPct, a.weeklyResetsAt]].filter(([pct, at]) => pct >= 98 && ahead(at)).map(([, at]) => at).sort().at(-1);
+    const near = (x, y) => x && y && Math.abs(Date.parse(x) - Date.parse(y)) < 60_000;
+    const ends = [['', 'Until I change it']];
+    if (ahead(a.sessionResetsAt)) ends.push([a.sessionResetsAt, `Until the session resets, ${clock(a.sessionResetsAt)}`]);
+    if (ahead(a.weeklyResetsAt)) ends.push([a.weeklyResetsAt, `Until the week resets, ${clock(a.weeklyResetsAt)}`]);
+    const kept = p?.until && (ends.find(([v]) => near(v, p.until)) ?? (ends.push([p.until, `Until ${clock(p.until)}`]), ends.at(-1)));
+    const until = h('select', { 'aria-label': `How long ${a.label} goes first` }, ends.map(([v, t]) => h('option', { value: v, selected: v === (kept?.[0] ?? '') }, t)));
+    const grip = h('button', { type: 'button', class: 'grip', 'aria-label': `Move ${a.label}`, title: 'Drag, or use the up and down arrow keys' }, h('span', { 'aria-hidden': 'true' }));
+    const toggle = h('button', { type: 'button', onclick: () => {
+      if (isFirst(row)) list.append(row); else line.before(row);
+      settle(row); toggle.focus();
+    } });
+    const row = h('li', { class: 'order-row' }, grip,
+      h('div', { class: 'order-name' }, h('b', {}, a.label), (a.missing ? ['Not available at the moment'] : facts.length ? facts : ['Usage unknown']).map((t) => h('span', { class: 'small muted' }, t)),
+        a.spent && h('span', { class: 'small warn' }, `Used up${back ? ` until ${clock(back)}` : ''}. Others are used meanwhile.`)), toggle, until);
+    grip.addEventListener('keydown', (e) => {
+      if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      if (e.key === 'ArrowUp') { if (!isFirst(row)) line.before(row); else if (row.previousElementSibling !== hint) row.previousElementSibling.before(row); }
+      else if (isFirst(row)) row.nextElementSibling.after(row);
+      settle(row); grip.focus();
+    });
+    return Object.assign(row, { account: a, until, toggle, grip });
+  });
+  const isFirst = (row) => Boolean(row.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const chosen = () => [...list.children].filter((el) => el.account && isFirst(el));
+  function paint() {
+    hint.hidden = chosen().length > 0;
+    for (const r of rows) {
+      const on = isFirst(r);
+      r.until.hidden = !on;
+      r.toggle.textContent = on ? 'Automatic' : 'Use first';
+      r.toggle.setAttribute('aria-label', on ? `Return ${r.account.label} to automatic` : `Use ${r.account.label} first`);
+    }
+  }
+  /** Order below the line means nothing, so keep it steady there. */
+  function settle(row) {
+    const top = chosen();
+    list.append(...rows.filter((r) => !top.includes(r)));
+    paint();
+    row.scrollIntoView({ block: 'nearest' });
+    said.textContent = isFirst(row) ? `${row.account.label} is number ${top.indexOf(row) + 1} of ${top.length} to use first` : `${row.account.label} is automatic`;
+  }
+
+  // Pointer events rather than HTML drag and drop, which phones do not support. The list holds the capture because it never moves.
+  let drag = null;
+  list.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.grip')?.closest('.order-row');
+    if (!row || e.button || drag) return;
+    drag = { row, id: e.pointerId, before: [...list.children], y: e.clientY };
+    list.setPointerCapture(e.pointerId);
+    row.classList.add('is-dragging');
+    requestAnimationFrame(edge);
+  });
+  /** Scroll a long list while the pointer is held near the top or bottom. */
+  function edge() {
+    if (!drag) return;
+    const { top, bottom } = d.getBoundingClientRect();
+    const past = Math.min(0, drag.y - top - 56) || Math.max(0, drag.y - bottom + 100);
+    const by = Math.sign(past) * Math.min(24, Math.ceil(Math.abs(past) / 2)); // faster nearer the edge
+    const was = d.scrollTop;
+    if (by) d.scrollTop += by;
+    if (d.scrollTop !== was) place();
+    requestAnimationFrame(edge);
+  }
+  list.addEventListener('pointermove', (e) => {
+    if (drag?.id !== e.pointerId) return;
+    drag.y = e.clientY;
+    place();
+  });
+  function place() {
+    const next = [...list.children].find((el) => el !== drag.row && el !== hint && drag.y < el.getBoundingClientRect().top + el.offsetHeight / 2) ?? null;
+    if (next === drag.row.nextElementSibling) return;
+    list.insertBefore(drag.row, next);
+    paint();
+  }
+  const drop = (e) => {
+    if (drag?.id !== e.pointerId) return;
+    const { row, before } = drag;
+    drag = null;
+    row.classList.remove('is-dragging');
+    if (e.type === 'pointercancel') { list.append(...before); return paint(); }
+    settle(row);
+    row.grip.focus({ focusVisible: false });
+  };
+  for (const type of ['pointerup', 'pointercancel']) list.addEventListener(type, drop);
+
+  for (const key of saved.keys()) line.before(rows.find((r) => keyOf(r.account) === key));
+  list.append(...rows.filter((r) => !saved.has(keyOf(r.account))));
+  paint();
+
+  const saveBtn = h('button', { class: 'primary', type: 'submit' }, 'Save');
+  const cancelBtn = h('button', { type: 'button', onclick: () => d.close() }, 'Cancel');
+  fill(d, h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    const accountPriority = chosen().map((r) => ({ driver: r.account.driver, label: r.account.label, until: r.until.value || null }));
+    void withBusy(saveBtn, 'Saving…', async () => {
+      try {
+        await call('/api/settings', { accountPriority });
+        d.close();
+        toast(accountPriority.length ? `${accountPriority[0].label} goes first from now on` : 'Every account is automatic');
+        await refresh(true);
+        pollPlan?.(true);
+      } catch (err) { toast(err.message, { error: true }); }
+    }, [cancelBtn]);
+  } }, h('h2', { id: 'priority-title', style: 'font-size:18px' }, 'Which account goes first'),
+  h('p', { class: 'small muted' }, 'Accounts above the line are used in order, each until it runs out. This covers new and queued work. Running agents and models you picked yourself stay as they are.'),
+  list, said, h('div', { class: 'row' }, saveBtn, cancelBtn)));
+  d.showModal();
+}
+$('#open-priority').addEventListener('click', openPriority);
+
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || view === 'jobs' || $('#settings').open || !S) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || view === 'jobs' || $('dialog[open]') || !S) return;
   if (e.target.matches('textarea, select, input:not([type=checkbox])')) { if (e.key === 'Escape') e.target.blur(); return; }
   const act = { j: () => step(1), k: () => step(-1), a: () => $('#do-approve')?.click(), l: () => $('#do-later')?.click(), x: () => $('#do-close')?.click(), c: () => $('#comment')?.focus(), '/': () => { $('.filters details').open = true; $('#q').focus(); } }[e.key];
   if (act) { e.preventDefault(); act(); }

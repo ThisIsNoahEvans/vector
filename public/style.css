@@ -225,6 +225,24 @@ dialog form { display: grid; gap: 14px; }
 .machines ul { margin: 0; padding: 0; list-style: none; }
 .machines li { padding: 5px 0; }
 .machines b { font-weight: 550; }
+
+/* Account priority */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#open-priority { max-width: 220px; display: block; overflow: hidden; text-overflow: ellipsis; }
+#open-priority.is-set { background: var(--chosen); border-color: var(--accent); font-weight: 600; }
+#priority { width: min(560px, calc(100vw - 32px)); overflow-anchor: none; } /* anchoring would fight the scrolling while dragging */
+#priority form > .row { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface); }
+.order { margin: 0; padding: 0; list-style: none; }
+.order-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); background: var(--surface); }
+.order-row.is-dragging { background: var(--chosen); outline: 2px solid var(--accent); border-radius: 6px; user-select: none; }
+.order-name b { display: block; font-weight: 550; overflow-wrap: anywhere; }
+.order-name span { display: block; }
+.order-row select { grid-column: 2 / -1; }
+.order-line { display: flex; align-items: baseline; gap: 10px; padding: 16px 0 6px; border-bottom: 1px solid var(--line); }
+.order-hint { padding: 12px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: 14px; }
+.grip { width: 36px; padding: 0; border-color: transparent; background: none; cursor: grab; touch-action: none; }
+.is-dragging .grip { cursor: grabbing; }
+.grip span { width: 12px; height: 18px; background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 6px 6px; }
 .login { width: min(360px, calc(100vw - 32px)); margin: 18vh auto 0; display: grid; gap: 10px; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -254,9 +272,11 @@ dialog form { display: grid; gap: 14px; }
   .top h1 { display: none; }
   .top nav { margin: 0; }
   .top nav button { padding: 0 10px; }
-  .status-wrap { order: 5; flex: 1; margin: 0; }
+  .status-wrap { order: 5; flex: 1 1 100px; margin: 0; }
   #status { text-align: left; }
-  #open-settings { order: 6; }
+  #open-priority, #open-settings { order: 6; }
+  #open-priority { max-width: 45vw; }
+  .grip { width: 44px; }
   #refresh { margin-left: auto; }
   button, select, input:not([type=checkbox], [type=radio]) { min-height: 44px; }
   button.plain { min-height: 32px; }
