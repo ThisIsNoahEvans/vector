@@ -396,21 +396,34 @@ function applyLocalDecision(path, ids, body) {
   }
 }
 
+const BATCH_LIMIT = 200;
+
 async function decide(ids, path, body, done, undo, ui = {}) {
   const at = order.indexOf(ids[0]);
   const run = async () => {
     for (const id of ids) pendingIds.add(id);
     drawList();
     try {
-      const out = await call(path, { ids, ...body });
-      const failedSet = new Set(out.failed.map((f) => f.id));
+      const failed = [];
+      for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
+        const chunk = ids.slice(i, i + BATCH_LIMIT);
+        try {
+          const out = await call(path, { ids: chunk, ...body });
+          failed.push(...out.failed);
+        } catch (e) {
+          for (const id of chunk) failed.push({ id, error: e.message });
+        }
+      }
+      const failedSet = new Set(failed.map((f) => f.id));
       const succeeded = ids.filter((id) => !failedSet.has(id));
       const good = succeeded.length;
-      if (out.failed.length) toast(`${good ? `${good} ${done}. ` : ''}${out.failed.length} failed: ${out.failed[0].error}`, { error: true });
-      else toast(`${ids.length === 1 ? 'Issue' : `${ids.length} issues`} ${done}`, undo && (() => undo(ids)));
+      if (failed.length) toast(`${good ? `${good} ${done}. ` : ''}${failed.length} failed: ${failed[0].error}`, { error: true });
+      else toast(`${ids.length === 1 ? 'Issue' : `${ids.length} issues`} ${done}`, undo && (() => undo(succeeded)));
       if (good) {
         const left = order.filter((id) => !succeeded.includes(id));
-        picked.clear(); current = null;
+        picked.clear();
+        for (const id of failedSet) picked.add(id);
+        current = null;
         applyLocalDecision(path, succeeded, body);
         draw();
         const next = left[Math.min(Math.max(at, 0), left.length - 1)];
@@ -419,8 +432,6 @@ async function decide(ids, path, body, done, undo, ui = {}) {
         // Reconcile full server state in the background without blocking navigation.
         void refresh(true).catch(() => {});
       }
-    } catch (e) {
-      toast(e.message, { error: true });
     } finally {
       for (const id of ids) pendingIds.delete(id);
       drawList();
