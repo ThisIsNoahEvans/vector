@@ -785,6 +785,13 @@ function placement(pick) {
   return [label, pick.model ?? 'automatic model', pick.effort].filter(Boolean).join(' · ');
 }
 
+/** Shown only when the worker is somewhere other than where Triage suggested. */
+function moved(j) {
+  if (!j.thread_id || !j.suggested || !j.pick?.env || j.suggested.env === j.pick.env) return null;
+  return h('p', { class: 'small moved' }, `Machine changed · suggested ${j.suggested.label}, sent to ${j.pick.label ?? j.pick.env}. `,
+    j.override_reason ? `Reason: ${j.override_reason}` : 'No reason given.');
+}
+
 function job(j, typed) {
   const rowButtons = [];
   const act = (btn, busyText, action, message, extras = []) => withBusy(btn, busyText, async () => {
@@ -804,6 +811,7 @@ function job(j, typed) {
     h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${ago(at)}`),
       h('p', { class: 'small muted' }, 'Requested · ', j.requested ? placement(j.requested) : 'Not recorded'),
       h('p', { class: 'small muted' }, 'Actual · ', j.thread_id ? placement(j.pick) : 'No confirmed worker'),
+      moved(j),
       (j.detail || j.state === 'starting') && h('p', { class: j.state === 'needs_you' ? 'warn' : 'muted' }, j.detail ?? 'Starting its thread')),
     h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), retryBtn, cancelBtn),
     j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act(sendBtn, 'Sending…', 'send', reply.value, [reply, ...rowButtons]); } }, reply, sendBtn));

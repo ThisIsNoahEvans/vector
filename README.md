@@ -25,6 +25,8 @@ Triage reserves places in order and sends up to four launch requests concurrentl
 
 Approval notices accumulate in the run. Neon can read changes while busy and gets a single summary when free. The service checks worker status every minute and wakes Neon periodically even without a change. A closed GitHub issue with a running worker stays under supervision until Neon verifies the outcome and records it with `bin/triage done JOB`.
 
+The Agents view shows when a worker is on a different machine from the one Triage suggested at launch, for example after Neon recovers a failed launch elsewhere. Neon can give an optional reason with `bin/triage started JOB THREAD ENV --why "reason"`. Jobs launched before this was recorded show no comparison.
+
 New runs use automatic launches. A run already active during the upgrade retains its old launcher. Before switching it over, have Neon stop launching and register all outstanding starts. Resolve any uncertain launches and then run `bin/triage handover THREAD_ID` with the active supervisor's thread ID. Check `bin/triage list` for `"launcher": "triage"`. Neon still handles explicit `joinThread` additions and recovery.
 
 ## Grok bot
