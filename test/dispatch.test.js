@@ -339,3 +339,59 @@ test('the supervised list skips speculative routing when full and still offers l
   assert.equal(open[2].startNow, false);
   assert.equal(open[4].use.account, 'a');
 });
+
+test('one current report per shared worker, with a fresh signal on each new turn', async t => {
+  const { manager, machines, jobs, handover, approve } = withHosts(t);
+  await handover();
+  await approve(1);
+  await approve(2, { body: 'See #1' });
+  await manager.supervise();
+  const thread = { threadId: 'worker-1', latestRunId: 'one', status: 'completed',
+    pullRequests: [{ repository: 'a/b', number: 42, state: 'open' }] };
+  let reads = 0;
+  let text = 'TRIAGE: WAITING serial merge slot for PR 42';
+  machines.recentThreads = async () => new Map([[thread.threadId, thread]]);
+  machines.read = async () => { reads++; return { thread, text }; };
+  const board = async () => (await manager.command({ action: 'board' })).repositories['a/b'];
+  await manager.monitor();
+  await manager.monitor();
+  const rows = await board();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].jobs, [2, 1]);
+  assert.equal(rows[0].status, 'slot request');
+  assert.deepEqual(rows[0].prs, [['a/b', 42, 'open', false]]);
+  assert.equal(reads, 1);
+  thread.latestRunId = 'two';
+  text = 'TRIAGE: BLOCKED private question';
+  await manager.monitor();
+  assert.equal((await board())[0].status, 'blocked');
+  assert.doesNotMatch(JSON.stringify(jobs.all()), /private question/);
+  thread.latestRunId = 'three';
+  text = 'TRIAGE: DONE';
+  await manager.monitor();
+  assert.equal((await board())[0].status, 'verify outcome');
+  assert.ok(jobs.all().every(j => j.state === 'running'));
+  thread.settled = true;
+  await manager.monitor();
+  assert.equal((await board())[0].status, 'settled unfinished');
+  jobs.set(1, { state: 'done' });
+  jobs.set(2, { state: 'cancelled' });
+  assert.equal(await board(), undefined);
+});
+
+test('retry missing worker details without repeatedly waking the supervisor', async t => {
+  const { manager, machines, jobs, handover, approve } = withHosts(t);
+  await handover();
+  await approve(1);
+  await manager.supervise();
+  const thread = { threadId: 'worker-1', latestRunId: 'x', status: 'completed' };
+  machines.recentThreads = async () => new Map([[thread.threadId, thread]]);
+  machines.read = async () => { throw Error('temporarily offline'); };
+  await manager.monitor();
+  const before = jobs.all()[0].worker_changed;
+  await manager.monitor();
+  assert.equal(jobs.all()[0].worker_changed, before);
+  machines.read = async () => ({ thread, text: 'TRIAGE: DONE' });
+  await manager.monitor();
+  assert.equal(jobs.all()[0].worker_status, 'verify outcome');
+});
