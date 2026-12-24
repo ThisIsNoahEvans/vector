@@ -105,7 +105,9 @@ for (const mismatch of [false, true]) test('pinned group launches once through T
   const hosts = ['pc', 'remote'].map(id => ({ id, local: id === 'pc', reachable: id === 'pc', os: 'linux',
     projects: new Map([['a/b', { title: 'Example', root: '/repo', projectId: id + '-project' }]]),
     accounts: [{ id: 'a', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: { id: 'effort', values: ['medium', 'high'] } }] }] }));
-  const machines = { ...createMachines({ mcp }), all: () => hosts, get: id => hosts.find(m => m.id === id), refresh() {} };
+  const real = createMachines({ mcp });
+  const machines = { ...real, all: () => hosts, get: id => hosts.find(m => m.id === id), refresh() {},
+    read: (env, id) => id === 'neon' ? { thread: { threadId: id, status: 'running' } } : real.read(env, id) };
   const jobs = createJobs({ db, machines, onChange() {} });
   const manager = createOrchestrator({ db, jobs, machines, onChange() {} });
   for (const number of [1, 2]) {
@@ -117,10 +119,11 @@ for (const mismatch of [false, true]) test('pinned group launches once through T
   }
   await manager.supervise();
   assert.equal(calls.length, 0);
-  hosts[1].reachable = true;
-  db.exec("UPDATE runs SET state = 'active'");
+  db.exec("UPDATE runs SET state = 'active', thread_id = 'neon'");
   await manager.supervise();
-  db.exec("UPDATE runs SET state = 'active'");
+  assert.equal(calls.length, 0);
+  hosts[1].reachable = true;
+  await manager.supervise();
   await manager.supervise();
   assert.deepEqual(calls.map(c => [c.name, c.args.environmentId]), [['t3_thread_launch', 'remote'], ['t3_thread_read', 'remote']]);
   assert.equal(calls[0].args.projectId, 'remote-project');
