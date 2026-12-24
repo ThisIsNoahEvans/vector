@@ -1,0 +1,302 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb, setSettings } from '../lib/db.js';
+import { createJobs } from '../lib/jobs.js';
+import { createOrchestrator } from '../lib/orchestrator.js';
+
+function fixture(t) {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  db.prepare("INSERT INTO runs (state, thread_id, tried, created_at, last_tick) VALUES ('active', 'neon', '[]', 0, ?)").run(Date.now());
+  const supervisor = { threadId: 'neon', status: 'running' };
+  const messages = [];
+  const machines = {
+    localId: 'pc', all: () => [], get: () => null, refresh() {},
+    read(env, id) {
+      assert.equal(env, 'pc');
+      assert.equal(id, 'neon');
+      return { thread: supervisor };
+    },
+    send(env, id, message) {
+      assert.equal(id, 'neon');
+      messages.push(message);
+    },
+  };
+  const jobs = createJobs({ db, machines, onChange() {}, tellOrchestrator: async () => {} });
+  const makeManager = () => createOrchestrator({ db, machines, jobs, onChange() {} });
+  const manager = makeManager();
+  async function approve(n, { body = '', repo = 'a/b', pick = null, undo = false } = {}) {
+    const key = repo + '#' + n;
+    db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES (?, ?, ?, ?, 'h')")
+      .run(key, repo, n, JSON.stringify({ number: n, title: 'Fix', url: 'issue-' + n, base: 'main', body, prs: [] }));
+    await jobs.approve(key, { pick });
+    if (!undo) db.prepare('UPDATE jobs SET created_at = 0 WHERE issue_id = ?').run(key);
+    await manager.assign();
+  }
+  return { db, jobs, machines, supervisor, messages, makeManager, manager, approve };
+}
+
+test('a burst of separate approvals survives a busy supervisor and a restart as one wake', async t => {
+  const { db, jobs, supervisor, manager, messages, makeManager, approve } = fixture(t);
+  for (let i = 1; i <= 64; i++) await approve(i);
+  await manager.supervise();
+  assert.equal(jobs.all().filter(j => j.run_id === 1).length, 64);
+  assert.equal(messages.length, 0);
+
+  const restarted = makeManager();
+  supervisor.status = 'completed';
+  supervisor.pendingRequestCount = 1;
+  await restarted.supervise();
+  assert.equal(messages.length, 0);
+  supervisor.pendingRequestCount = 0;
+  setSettings(db, { paused: true });
+  await restarted.supervise();
+  assert.equal(messages.length, 0);
+  setSettings(db, { paused: false });
+  await restarted.supervise();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /64 not started/);
+});
+
+test('a failed wake and an approval during delivery both survive until the next pass', async t => {
+  const { supervisor, manager, machines, messages, approve } = fixture(t);
+  supervisor.status = 'completed';
+  await approve(1);
+  const send = machines.send;
+  machines.send = () => { throw new Error('offline'); };
+  t.mock.method(console, 'warn', () => {});
+  await manager.supervise();
+  assert.ok(manager.active().last_tick < manager.active().last_added);
+  machines.send = async (...args) => {
+    send(...args);
+    await approve(2);
+  };
+  await manager.supervise();
+  machines.send = send;
+  await manager.supervise();
+  await manager.supervise();
+  assert.equal(messages.length, 2);
+  assert.match(messages[1], /2 not started/);
+});
+
+function withHosts(t) {
+  const f = fixture(t);
+  const { machines, db } = f;
+  const hosts = ['pc', 'remote'].map(id => ({
+    id, label: id, os: 'linux', reachable: true, load: { memoryAvailableGb: 20 },
+    projects: new Map([['a/b', { projectId: id + '-project', title: 'Test' }]]),
+    accounts: [{ id: 'a', label: 'Example', driver: 'claudeAgent',
+      models: [{ id: 'claude-opus-5-6', effort: { id: 'effort', values: ['medium', 'high'] } }] }],
+  }));
+  const launches = [];
+  const read = machines.read;
+  Object.assign(machines, {
+    get: id => hosts.find(h => h.id === id), all: () => hosts,
+    start: async options => {
+      launches.push(options);
+      return { threadId: 'worker-' + options.jobId, link: 'url' };
+    },
+    read: (env, id) => id === 'neon' ? read(env, id)
+      : { thread: { threadId: id, projectId: env + '-project', status: 'running' } },
+    threadUrl: () => 'url',
+  });
+  setSettings(db, { maxRunning: 8, maxPerRepo: 8, machineLimits: { pc: 3, remote: 5 } });
+  const handover = () => f.manager.command({ action: 'handover', thread: 'neon' });
+  return { ...f, launches, handover };
+}
+
+test('existing runs keep one launcher until handover, including across a restart', async t => {
+  const { manager, jobs, approve, handover, launches, makeManager } = withHosts(t);
+  await approve(1);
+  const list = () => manager.command({ action: 'list' });
+  assert.equal((await list()).issues[0].startNow, true);
+  await manager.supervise();
+  assert.equal(launches.length, 0);
+  await assert.rejects(manager.command({ action: 'handover', thread: 'other' }), /active supervisor/);
+  await handover();
+  assert.equal((await list()).launcher, 'triage');
+  assert.equal((await list()).issues[0].startNow, false);
+  await assert.rejects(manager.command({ action: 'brief', job: 1 }), /automatically/);
+  await assert.rejects(manager.command({ action: 'started', job: 1, thread: 'other' }), /automatically/);
+  await makeManager().supervise();
+  assert.equal(launches.length, 1);
+  assert.match(launches[0].prompt, /threadId neon and environmentId pc/);
+  assert.match(launches[0].prompt, /explicit grant/);
+  assert.equal(jobs.all()[0].thread_id, 'worker-1');
+  await approve(2, { body: 'See #1' });
+  await manager.supervise();
+  assert.equal(launches.length, 1);
+  assert.equal((await list()).issues[1].joinThread, 'worker-1');
+  const env = jobs.all().find(j => j.id === 1).pick.env;
+  await manager.command({ action: 'started', job: 2, thread: 'worker-1', env });
+  assert.equal(jobs.roomOn(env).running, 1);
+});
+
+test('a busy Neon can oversee a burst of automatic starts within host and worker limits', async t => {
+  const { manager, jobs, machines, approve, handover, launches, messages } = withHosts(t);
+  await handover();
+  for (let n = 1; n <= 64; n++) await approve(n, { body: n === 2 ? 'See #1' : '' });
+  const start = machines.start;
+  const barrier = Promise.withResolvers();
+  let concurrent = 0, peak = 0;
+  machines.start = async opts => {
+    peak = Math.max(peak, ++concurrent);
+    if (concurrent === 4) barrier.resolve();
+    await barrier.promise;
+    concurrent--;
+    return start(opts);
+  };
+  await Promise.all([manager.supervise(), manager.supervise()]);
+  await manager.supervise();
+  assert.equal(peak, 4);
+  assert.equal(messages.length, 0);
+  assert.equal(launches.length, 8);
+  assert.equal(new Set(launches.map(l => l.jobId)).size, 8);
+  assert.match(launches[0].prompt, /issue-1[\s\S]*issue-2/);
+  assert.deepEqual(['pc','remote'].map(id => jobs.roomOn(id).running), [3, 5]);
+  assert.equal(jobs.all().filter(j => j.state === 'running').length, 9);
+  assert.equal(jobs.all().filter(j => j.state === 'queued').length, 55);
+});
+
+test('hold launches on undo, pause, missing oversight, withdrawal and uncertain starts', async t => {
+  const { db, jobs, supervisor, machines, manager, approve, launches, handover } = withHosts(t);
+  await handover();
+  await approve(1, { undo: true });
+  await manager.supervise();
+  assert.equal(jobs.all()[0].run_id, null);
+  db.exec('UPDATE jobs SET created_at=0');
+  setSettings(db, { paused: true });
+  await manager.supervise();
+  setSettings(db, { paused: false });
+  supervisor.status = 'waiting';
+  await manager.supervise();
+  supervisor.status = 'running';
+  supervisor.pendingRequestCount = 1;
+  await manager.supervise();
+  supervisor.pendingRequestCount = 0;
+  const describe = jobs.describeGroup;
+  jobs.describeGroup = async (...args) => {
+    const plan = await describe(...args);
+    await jobs.act(1, 'cancel');
+    return plan;
+  };
+  await manager.supervise();
+  assert.equal(launches.length, 0);
+  assert.equal(jobs.all()[0].state, 'cancelled');
+  jobs.describeGroup = describe;
+  await approve(2);
+  let attempts = 0;
+  machines.start = async () => { attempts++; throw new Error('timeout'); };
+  await manager.supervise();
+  await manager.supervise();
+  assert.equal(attempts, 1);
+  assert.equal(jobs.all()[0].state, 'needs_you');
+  assert.match(jobs.all()[0].detail, /Check T3/);
+});
+
+test('shared workers generate one status digest, including idle turns between observations', async t => {
+  const { db, jobs, supervisor, machines, manager, approve, handover, messages, makeManager } = withHosts(t);
+  await handover();
+  await approve(1, { pick: { env: 'remote' } });
+  await approve(2, { body: 'See #1' });
+  await manager.supervise();
+  let pages = 0;
+  const worker = { threadId: 'worker-1', status: 'completed', latestRunId: 'turn1' };
+  machines.recentThreads = async env => {
+    assert.equal(env, 'remote');
+    pages++;
+    return new Map([[worker.threadId, worker]]);
+  };
+  db.exec("UPDATE issues SET open = 0 WHERE number = 1");
+  await manager.monitor();
+  assert.equal(pages, 1);
+  await manager.supervise();
+  assert.equal(messages.length, 0);
+  const restarted = makeManager();
+  supervisor.status = 'completed';
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Jobs 2, 1 — completed/);
+  assert.ok(jobs.all().every(j => j.state === 'running'));
+  await restarted.monitor();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  db.exec('UPDATE runs SET last_tick=last_tick-100');
+  worker.latestRunId = 'turn2';
+  await restarted.monitor();
+  await restarted.supervise();
+  assert.equal(messages.length, 2);
+  await restarted.command({ action: 'ask', job: 1, text: 'Rollout failed' });
+  await restarted.supervise();
+  assert.equal(jobs.all().find(j => j.id === 1).state, 'needs_you');
+});
+
+test('a failed worker, lost contact and recovery reach Neon without re-launching or completing the job', async t => {
+  const { db, jobs, supervisor, machines, manager, approve, handover, launches, messages } = withHosts(t);
+  await handover();
+  await approve(1, { pick: { env: 'remote' } });
+  await manager.supervise();
+  supervisor.status = 'completed';
+  for (const status of ['failed', 'unreachable', 'running']) {
+    db.exec('UPDATE runs SET last_tick=last_tick-100');
+    machines.recentThreads = async () => {
+      if (status === 'unreachable') throw new Error('offline');
+      return new Map([['worker-1', { threadId: 'worker-1', status }]]);
+    };
+    await manager.monitor();
+    await manager.supervise();
+    assert.match(messages.at(-1), new RegExp('Jobs 1 — ' + status));
+  }
+  assert.equal(messages.length, 3);
+  assert.equal(launches.length, 1);
+  assert.equal(jobs.all()[0].state, 'running');
+});
+
+test('a late health check cannot overwrite a replacement worker', async t => {
+  const { jobs, machines, manager, approve, handover } = withHosts(t);
+  await handover();
+  await approve(1);
+  await manager.supervise();
+  machines.recentThreads = async () => {
+    jobs.set(1, { thread_id: 'replacement' });
+    return new Map([['worker-1', { threadId: 'worker-1', status: 'failed' }]]);
+  };
+  await manager.monitor();
+  assert.equal(jobs.all()[0].worker_status, null);
+});
+
+test('recheck a paused or withdrawn group after the fetch and before contacting T3', async t => {
+  const { db, jobs, machines, manager, approve, handover } = withHosts(t);
+  await handover();
+  await approve(1);
+  await approve(2, { body: 'See #1' });
+  machines.start = async ({ beforeStart }) => {
+    assert.equal(beforeStart(), true);
+    setSettings(db, { paused: true });
+    assert.equal(beforeStart(), false);
+    setSettings(db, { paused: false });
+    await jobs.act(2, 'cancel');
+    assert.equal(beforeStart(), false);
+    return null;
+  };
+  await manager.supervise();
+  assert.deepEqual(jobs.all().map(j => [j.state, j.pick?.env]), [['cancelled', 'pc'], ['queued', undefined]]);
+});
+
+test('a question raised while dispatching never receives a routine wake', async t => {
+  const { supervisor, machines, manager, approve, handover, messages } = withHosts(t);
+  await handover();
+  await approve(1);
+  const start = machines.start;
+  supervisor.status = 'completed';
+  machines.start = opts => {
+    supervisor.pendingRequestCount = 1;
+    return start(opts);
+  };
+  await manager.supervise();
+  assert.equal(messages.length, 0);
+  supervisor.pendingRequestCount = 0;
+  await manager.supervise();
+  assert.equal(messages.length, 1);
+});

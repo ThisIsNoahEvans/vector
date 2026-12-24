@@ -739,7 +739,7 @@ function drawBulk(box, ids, animate) {
     h('h2', {}, `${ids.length} selected`),
     h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
     h('section', { class: 'panel' },
-      h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Neon Orchestrator starts them and sees them through. ' : ''}${S.settings.maxRunning} run at once, ${S.settings.maxPerRepo} per project; the rest queue.`),
+      h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Triage starts workers as space opens up. Neon supervises each one. ' : ''}Up to ${S.settings.maxRunning} run at once, with ${S.settings.maxPerRepo} per project.`),
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
       care > 0 && h('p', { class: 'warn' }, `${care} of these carr${care === 1 ? 'ies' : 'y'} a risk, such as live data or permissions.`),
       h('div', { class: 'row' }, approveBtn, laterBtn)),
