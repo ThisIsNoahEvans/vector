@@ -266,6 +266,19 @@ test('a late health check cannot overwrite a replacement worker', async t => {
   assert.equal(jobs.all()[0].worker_status, null);
 });
 
+test('the first observation waits for linked machines to be discovered', async t => {
+  const { jobs, machines, manager, approve, handover } = withHosts(t);
+  await handover();
+  await approve(1, { pick: { env: 'remote' } });
+  await manager.supervise();
+  const host = machines.get('remote');
+  host.reachable = false;
+  machines.refresh = async () => { host.reachable = true; };
+  machines.recentThreads = async () => new Map([['worker-1', { threadId: 'worker-1', status: 'running' }]]);
+  await manager.monitor();
+  assert.equal(jobs.all()[0].worker_status, 'running');
+});
+
 test('recheck a paused or withdrawn group after the fetch and before contacting T3', async t => {
   const { db, jobs, machines, manager, approve, handover } = withHosts(t);
   await handover();
@@ -299,4 +312,30 @@ test('a question raised while dispatching never receives a routine wake', async 
   supervisor.pendingRequestCount = 0;
   await manager.supervise();
   assert.equal(messages.length, 1);
+});
+
+test('the supervised list skips speculative routing when full and still offers live joins', async t => {
+  const { manager, machines, approve, handover, db } = withHosts(t);
+  setSettings(db, { maxRunning: 1 });
+  await handover();
+  await approve(1);
+  await manager.supervise();
+  await approve(2, { body: 'See #1' });
+  await approve(3);
+  await approve(4, { body: 'See #3' });
+  await approve(5);
+  const list = async () => (await manager.command({ action: 'list' })).issues;
+  const rows = await list();
+  assert.equal(rows[1].joinThread, 'worker-1');
+  for (const row of rows.slice(2)) {
+    assert.equal(row.startNow, false);
+    assert.equal(row.use, undefined);
+    assert.match(row.waitFor, /already running/);
+  }
+  setSettings(db, { maxRunning: 3 });
+  const open = await list();
+  assert.equal(open[1].joinThread, 'worker-1');
+  assert.equal(open[2].use.model, machines.get('pc').accounts[0].models[0].id);
+  assert.equal(open[2].startNow, false);
+  assert.equal(open[4].use.account, 'a');
 });
