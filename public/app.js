@@ -230,7 +230,7 @@ function drawFrame() {
   else if (stale) parts.push('Syncing…');
   else parts.push(st.sorting ? `Sorting ${st.sorting} issues` : st.syncing ? 'Reading GitHub' : st.lastSync ? `Updated ${ago(st.lastSync)}` : 'Starting');
   if (st.errors.length) parts.push(`${st.errors.length} repo${st.errors.length > 1 ? 's' : ''} could not be read`);
-  if (!S.t3.connected) parts.push('Only this PC is connected');
+  if (!S.t3.connected) parts.push('Connect to T3 in Settings for supervisor messages and other machines');
   if (S.settings.paused) parts.push('New agents paused');
   statusEl.textContent = parts.join('. ');
   statusEl.title = [lastError, ...st.errors].filter(Boolean).join('\n');
@@ -868,7 +868,7 @@ function machinesPanel(d) {
   return h('section', { class: 'machines' }, h('h3', {}, 'Machines'), h('ul', {}, S.machines.map(line)),
     S.t3.connected
       ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, `Connected to T3 for ${days} more day${days === 1 ? '' : 's'}.`), discBtn)
-      : [h('p', { class: 'small muted' }, 'Connect to T3 once so approved issues can also run on your other linked machines.'),
+      : [h('p', { class: 'small muted' }, 'Connect to T3 to send supervisor messages safely and run approved issues on other linked machines.'),
         h('p', {}, h('a', { href: '/t3/connect', target: local ? null : '_blank', rel: 'noopener' }, 'Connect to T3')),
         !local && h('form', { onsubmit: (e) => { e.preventDefault(); void act(finishBtn, 'Connecting…', '/api/t3/finish', { url: paste.value }, 'Connected. Reading your other machines.', [paste]); } },
           h('label', { class: 'field' }, h('span', {}, 'After approving, the page will not load. Paste its address here'), paste), finishBtn)]);

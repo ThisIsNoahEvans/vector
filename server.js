@@ -30,7 +30,7 @@ const onChange = () => { rev += 1; };
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
-const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (m) => orchestrator.tell(m) });
+const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (job, message) => orchestrator.tell(job, message) });
 const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;

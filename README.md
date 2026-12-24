@@ -23,6 +23,8 @@ Each machine takes as many agents as its free memory, processor and disk allow (
 
 Triage reserves places in order and sends up to four launch requests concurrently. A busy Neon can keep supervising while workers start. Launches wait if the supervisor is missing, stopped or waiting for an answer. If a launch cannot be confirmed, check T3 before retrying. A timeout can leave a live worker.
 
+Use **Connect to T3** in Settings even for local supervision. Triage queues supervisor messages as new turns so they cannot answer a question in the thread. Answer native T3 questions in T3. Replies from Triage and Grok refer to a specific job and question. If the connection lapses, reconnect to resume pending wakes and retry any failed reply.
+
 Approval notices accumulate in the run. Neon can read changes while busy and gets a single summary when free. The service checks worker status every minute and wakes Neon periodically even without a change. A closed GitHub issue with a running worker stays under supervision until Neon verifies the outcome and records it with `bin/triage done JOB`.
 
 The Agents view shows when a worker is on a different machine from the one Triage suggested at launch, for example after Neon recovers a failed launch elsewhere. Neon can give an optional reason with `bin/triage started JOB THREAD ENV --why "reason"`. Jobs launched before this was recorded show no comparison.
@@ -63,7 +65,7 @@ The unit assumes `/usr/bin/node` and `~/dev/triage`. Adjust the unit paths and P
 
 Open http://127.0.0.1:4190 locally. If your browser blocks that port, set `PORT=4191` in the environment file, restart the service and export `TRIAGE_URL=http://127.0.0.1:4191` for manual CLI commands. For unattended runs keep T3 and the user service running after logout.
 
-Keep orchestrator mode enabled. Start with one low-risk approval in a test repository where deployment is safe. Check `bin/triage list` for launcher `triage`, follow the worker with `bin/triage board` and confirm Neon verifies the merged PR, deployment and closed issue before increasing limits. Only the owner can approve more work. For other hosts, use **Connect to T3** in Settings and verify each host’s project access.
+Keep orchestrator mode enabled. Start with one low-risk approval in a test repository where deployment is safe. Check `bin/triage list` for launcher `triage`, follow the worker with `bin/triage board` and confirm Neon verifies the merged PR, deployment and closed issue before increasing limits. Only the owner can approve more work. Use **Connect to T3** in Settings before the first approval and verify each host’s project access.
 
 Before restarting an existing service check that no job is starting. Restarting mid-launch can require manual reconciliation. Running workers survive a restart. Never start a second service on the same database.
 

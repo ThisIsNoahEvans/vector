@@ -32,7 +32,7 @@ function fixture(t) {
       messages.push(message);
     },
   };
-  const jobs = createJobs({ db, machines, onChange() {}, tellOrchestrator: async () => {} });
+  const jobs = createJobs({ db, machines, onChange() {}, tellOrchestrator: async (job, message) => manager.tell(job, message) });
   const makeManager = () => createOrchestrator({ db, machines, jobs, onChange() {} });
   const manager = makeManager();
   async function approve(n, { body = '', repo = 'a/b', pick = null, undo = false } = {}) {
@@ -451,4 +451,35 @@ test('a question after the final read leaves the wake queued as a separate turn'
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], { name: 't3_thread_send', threadId: 'neon', mode: 'queue', message: calls[0].message });
   assert.match(calls[0].message, /1 not started/);
+});
+
+test('owner replies and withdrawals target their own jobs while Neon has a different question', async t => {
+  const { manager, jobs, supervisor, messages, approve, db } = fixture(t);
+  await approve(1);
+  await approve(2);
+  supervisor.pendingRequestCount = 1;
+  await manager.command({ action: 'ask', job: 1, text: 'Which colour?' });
+  await manager.command({ action: 'ask', job: 2, text: 'Which day?' });
+  await jobs.act(1, 'send', 'Green');
+  assert.match(messages[0], /job 1 \(a\/b#1\).*Which colour\?.*Green/s);
+  assert.equal(jobs.all()[0].state, 'needs_you');
+  assert.equal(db.prepare('SELECT job_id FROM answers').get().job_id, 1);
+  await jobs.act(2, 'cancel');
+  assert.match(messages[1], /withdrew job 2 \(a\/b#2\)/);
+  await assert.rejects(jobs.act(2, 'send', 'Friday'), /not waiting/);
+  assert.equal(messages.length, 2);
+  assert.equal(supervisor.pendingRequestCount, 1);
+});
+
+test('a stale run cannot receive a reply and a withdrawal during delivery stays cancelled', async t => {
+  const { manager, jobs, machines, approve, db } = fixture(t);
+  await approve(1);
+  await manager.command({ action: 'ask', job: 1, text: 'Which colour?' });
+  jobs.set(1, { run_id: 2 });
+  await assert.rejects(jobs.act(1, 'send', 'Green'), /no active supervisor/);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM answers').get().n, 0);
+  jobs.set(1, { run_id: 1 });
+  machines.queue = async () => jobs.set(1, { state: 'cancelled' });
+  await jobs.act(1, 'send', 'Green');
+  assert.equal(jobs.all()[0].state, 'cancelled');
 });
