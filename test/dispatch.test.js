@@ -121,7 +121,9 @@ test('existing runs keep one launcher until handover, including across a restart
   await assert.rejects(manager.command({ action: 'started', job: 1, thread: 'other' }), /automatically/);
   await makeManager().supervise();
   assert.equal(launches.length, 1);
-  assert.match(launches[0].prompt, /threadId neon and environmentId pc/);
+  assert.match(launches[0].prompt, /TRIAGE: WAITING SLOT/);
+  assert.doesNotMatch(launches[0].prompt, /t3_thread_send|notifyOnCompletion/);
+  assert.match(launches[0].prompt, /Do not send messages to the supervisor/);
   assert.match(launches[0].prompt, /explicit grant/);
   assert.equal(jobs.all()[0].thread_id, 'worker-1');
   await approve(2, { body: 'See #1' });
