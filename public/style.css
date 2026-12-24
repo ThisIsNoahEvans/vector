@@ -274,3 +274,7 @@ dialog form { display: grid; gap: 14px; }
   .job { grid-template-columns: 1fr; }
   .job .row { justify-content: flex-start; }
 }
+
+.plan-status { justify-content: space-between; }
+.plan-live { color: var(--accent); }
+.plan-live::before { content: ''; display: inline-block; width: .55em; height: .55em; border-radius: 50%; background: currentColor; margin-right: .45em; vertical-align: .1em; }

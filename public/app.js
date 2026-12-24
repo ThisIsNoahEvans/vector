@@ -51,9 +51,9 @@ const saveFilters = () => store.set('filters', { can: [...F.can], type: [...F.ty
 
 /* ---------- network & caching ---------- */
 const ISSUE_TTL = 5 * 60_000;
-const PLAN_TTL = 45_000;
+const PLAN_INTERVAL = 30_000;
 const issueCache = new Map();
-const planCache = new Map();
+let pollPlan = null;
 let issueAbort = null;
 let planAbort = null;
 
@@ -288,7 +288,11 @@ function draw(fresh) {
   drawFrame();
   if (!S) return;
   const main = $('#main');
-  if (view === 'jobs') return drawJobs(main, fresh);
+  if (view === 'jobs') {
+    pollPlan = null;
+    planAbort?.abort();
+    return drawJobs(main, fresh);
+  }
   if (fresh || !$('.decide', main)) {
     main.replaceChildren(h('div', { class: `decide${fresh ? ' view-enter' : ''}` },
       h('aside', { class: 'filters', 'aria-label': 'Filters' }),
@@ -444,6 +448,7 @@ function drawDetail() {
   const box = $('.detail');
   if (!box) return;
   drawing += 1;
+  pollPlan = null;
   issueAbort?.abort();
   planAbort?.abort();
 
@@ -492,8 +497,19 @@ function approvePanel(i) {
 
   const mine = drawing;
   let plan = null;
-  let env = null; // set only when the owner picks a machine
+  let env = null;
+  let fixed = null;
   let ask = 0;
+  let checked = 0;
+  const status = h('span', { class: 'muted' });
+  const recalc = h('button', { type: 'button', class: 'plain', onclick: () => void load(true) }, 'Recalculate');
+  const reset = h('button', { type: 'button', class: 'plain', onclick: () => {
+    env = fixed = null;
+    void load();
+  } }, 'Use the suggestions');
+  const controls = [machine, model, effort];
+  const editing = () => controls.includes(document.activeElement) &&
+    (!CSS.supports('selector(:open)') || document.activeElement.matches(':open, :focus-visible'));
   const best = () => plan?.choice?.ranked[0] ?? null;
   const find = () => { const [acc, m] = model.value.split('|'); const account = plan.models.find((x) => x.id === acc); return { account, m, spec: account?.models.find((x) => x.id === m) }; };
   const fillEffort = (want) => {
@@ -501,15 +517,14 @@ function approvePanel(i) {
     effort.replaceChildren(...(e?.values ?? []).map((v) => h('option', { value: v, selected: v === (want ?? e.default) }, v)));
     effort.disabled = !e;
   };
-  const changedModel = () => !best() || model.value !== `${best().account}|${best().model}` || effort.value !== best().effort;
   const explain = () => {
     const m = plan.machines.find((x) => x.id === plan.choice.env);
     const { account } = find();
     fill(why, `${m.label} ${env ? 'is your choice' : 'was picked'}: ${m.reasons.join(', ')}. `,
       account ? `${account.label} has ${account.weeklyUsedPct == null ? 'unknown usage' : `used ${Math.round(account.weeklyUsedPct)}% of its week`}. ` : '',
-      changedModel() ? 'The model is your choice. ' : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
-      plan.choice.weaker && 'Stronger models are out of quota, so it may struggle. ',
-      (env || changedModel()) && best() && h('button', { type: 'button', class: 'plain', onclick: () => { env = null; void load(true); } }, 'Use the suggestions'));
+      fixed ? 'The model is your choice. ' : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
+      !fixed && plan.choice.weaker && 'Stronger models are out of quota, so it may struggle. ',
+      env && reset);
   };
 
   function applyPlan(p) {
@@ -518,61 +533,111 @@ function approvePanel(i) {
     model.classList.remove('is-loading');
     effort.classList.remove('is-loading');
     machine.replaceChildren(...p.machines.map((m, n) => h('option', { value: m.id, disabled: !m.ok, selected: m.id === (p.choice?.env ?? env) }, m.ok ? `${m.label}${n === 0 ? ' (suggested)' : ''}` : `${m.label}, ${m.reasons[0]}`)));
+    if (env && !p.machines.some(m => m.id === env)) {
+      machine.prepend(h('option', { disabled: true, selected: true }, 'Selected machine unavailable'));
+    }
     machine.disabled = !p.machines.some((m) => m.ok);
-    if (!p.choice) { fill(model, h('option', {}, 'None available')); why.textContent = p.error; return; }
+    const unavailable = (message) => {
+      model.disabled = effort.disabled = true;
+      fill(model, h('option', {}, 'Unavailable'));
+      fill(effort);
+      fill(why, message, ' ', env && reset);
+    };
+    if (!p.choice) return unavailable(p.error);
     model.replaceChildren(...p.models.map((a) => h('optgroup', { label: `${a.label}${a.weeklyUsedPct == null ? ', usage unknown' : `, ${Math.round(a.weeklyUsedPct)}% of week used`}` }, a.models.map((x) => h('option', { value: `${a.id}|${x.id}` }, x.name)))));
-    if (best()) model.value = `${best().account}|${best().model}`;
-    fillEffort(best()?.effort); model.disabled = false; explain();
-    if (!best()) why.textContent = 'Every suggested account is out of quota. Pick one yourself.';
+    const selection = fixed ?? best();
+    if (!selection) {
+      model.prepend(h('option', { value: '', disabled: true, selected: true }, 'Choose a model'));
+      model.disabled = false;
+      effort.disabled = true;
+      fill(effort);
+      return fill(why, 'Every suggested account is out of quota. Pick one yourself. ', env && reset);
+    }
+    model.value = `${selection.account}|${selection.model}`;
+    if (!model.value) return unavailable('The selected model is unavailable.');
+    fillEffort(selection.effort);
+    if (fixed?.effort && fixed.effort !== effort.value) return unavailable('The selected effort is unavailable.');
+    model.disabled = false;
+    explain();
   }
 
-  async function load(force = false) {
+  async function load(manual = false, background = false) {
     const turn = ++ask;
-    const cacheKey = `${i.id}|${env ?? ''}`;
-    const cached = !force && planCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < PLAN_TTL) {
-      applyPlan(cached.data);
-      return;
-    }
     planAbort?.abort();
     planAbort = new AbortController();
-    machine.disabled = model.disabled = effort.disabled = true;
-    machine.classList.add('is-loading');
-    model.classList.add('is-loading');
-    effort.classList.add('is-loading');
-    fill(why, h('span', { class: 'inline-load' }, spin(), 'Checking machines and quotas…'));
+    recalc.disabled = true;
+    status.className = 'muted';
+    status.textContent = 'Checking suggestions…';
+    if (!background) {
+      for (const el of controls) {
+        el.disabled = true;
+        el.classList.add('is-loading');
+      }
+      fill(why, spin(), ' Checking machines and quotas…');
+    }
     try {
-      const p = await call(`/api/plan?id=${encodeURIComponent(i.id)}${env ? `&env=${env}` : ''}`, null, { signal: planAbort.signal });
-      if (mine !== drawing || turn !== ask) return;
-      planCache.set(cacheKey, { data: p, at: Date.now() });
+      const query = new URLSearchParams({ id: i.id });
+      if (env) query.set('env', env);
+      const p = await call(manual ? '/api/plan' : `/api/plan?${query}`, manual ? { id: i.id, env } : null,
+        { signal: planAbort.signal, quiet: background, timeout: manual ? 60_000 : 15_000 });
+      if (mine !== drawing || turn !== ask || !machine.isConnected) return;
+      if (background && (editing() || approveBtn.disabled || (env && query.get('env') !== env))) {
+        status.textContent = 'Updates paused';
+        return;
+      }
       applyPlan(p);
+      checked = Date.now();
+      status.className = 'plan-live';
+      status.textContent = `Live · checked ${new Date(checked).toLocaleTimeString()}`;
     } catch (e) {
       if (isAbort(e) || mine !== drawing || turn !== ask) return;
-      machine.classList.remove('is-loading');
-      model.classList.remove('is-loading');
-      effort.classList.remove('is-loading');
-      fill(why, h('span', { class: 'retry-row' },
-        h('span', { class: 'warn' }, `Could not load machines and models: ${e.message}`),
-        h('button', { type: 'button', class: 'plain', onclick: () => void load(true) }, 'Retry')));
+      status.className = 'warn';
+      status.textContent = background && plan ? 'Out of date · retrying' : 'Update failed · retrying';
+      checked = Date.now();
+      if (!background) {
+        for (const el of controls) el.classList.remove('is-loading');
+        fill(why, e.message, ' ', env && reset);
+      }
+    } finally {
+      if (turn === ask) recalc.disabled = false;
     }
   }
 
-  machine.addEventListener('change', () => { env = machine.value; void load(); });
-  model.addEventListener('change', () => { fillEffort(); explain(); });
-  effort.addEventListener('change', explain);
+  pollPlan = () => {
+    if (recalc.disabled || !machine.isConnected || document.hidden) return;
+    if (!navigator.onLine || failCount) {
+      status.className = 'warn';
+      status.textContent = 'Out of date · reconnecting';
+      checked = 0;
+    } else if (Date.now() - checked >= PLAN_INTERVAL && !approveBtn.disabled) {
+      if (editing()) {
+        status.className = 'muted';
+        status.textContent = 'Updates paused while editing';
+      } else void load(false, true);
+    }
+  };
+  machine.addEventListener('change', () => { env = machine.value; fixed = null; void load(); });
+  function fixModel() {
+    const { account, m } = find();
+    env = plan.choice.env;
+    fixed = { account: account.id, model: m, effort: effort.disabled ? null : effort.value };
+    explain();
+  }
+  model.addEventListener('change', () => { fillEffort(); fixModel(); });
+  effort.addEventListener('change', fixModel);
   void load();
 
   const submit = () => {
-    if (model.disabled) return toast(plan && !plan.choice ? plan.error : 'Still choosing a machine and model');
-    const { account, m } = find();
-    // Anything left on its suggestion is decided again when the thread starts, from live load and quotas.
-    const pick = changedModel() ? { env: plan.choice.env, account: account.id, model: m, effort: effort.disabled ? null : effort.value } : env ? { env } : null;
+    if (model.disabled) return toast(recalc.disabled ? 'Still choosing a machine and model' : why.textContent);
+    if (!model.value) return toast('Choose a model first');
+    const pick = env ? { env, ...fixed } : null;
     void approve([i.id], pick, note.value, { btn: approveBtn, extras: [laterBtn, closeBtn, note, machine, model, effort] });
   };
   approveBtn.addEventListener('click', submit);
   laterBtn.addEventListener('click', () => void later([i.id], view !== 'later', { btn: laterBtn, extras: [approveBtn, closeBtn] }));
 
   return h('section', { class: 'panel', id: 'approve' },
+    h('div', { class: 'row small plan-status' }, status, recalc),
     h('label', { class: 'field' }, h('span', {}, 'Machine'), machine),
     h('div', { class: 'fields' }, h('label', { class: 'field' }, h('span', {}, 'Model'), model), h('label', { class: 'field' }, h('span', {}, 'Effort'), effort)), why,
     h('label', { class: 'field' }, h('span', {}, 'Note for the agent'), note),
@@ -873,6 +938,7 @@ async function runPoll(force = false) {
     }
   } finally {
     pollInFlight = false;
+    pollPlan?.();
     schedulePoll();
   }
 }
@@ -884,7 +950,7 @@ function triggerPoll(force = false) {
 }
 
 window.addEventListener('online', () => { failCount = 0; void triggerPoll(true); });
-window.addEventListener('offline', () => { clearTimeout(pollTimer); conn = 'offline'; drawFrame(); });
+window.addEventListener('offline', () => { clearTimeout(pollTimer); pollPlan?.(); conn = 'offline'; drawFrame(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) void runPoll(false); });
 
 /* ---------- boot ---------- */
