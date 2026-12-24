@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, setSettings } from '../lib/db.js';
 import { createJobs } from '../lib/jobs.js';
-import { createOrchestrator } from '../lib/orchestrator.js';
+import { createOrchestrator, orchestratorBrief } from '../lib/orchestrator.js';
+
+test('new and replacement supervisors actively resume workers within owner boundaries', () => {
+  for (const replacing of [false, true]) {
+    const brief = orchestratorBrief({ cli: 'triage', replacing });
+    assert.match(brief, /Resume the same thread with a concrete next step/);
+    assert.match(brief, /PR watches, slot waits, pauses and withdrawals/);
+    assert.match(brief, /only they can provide/);
+  }
+});
 
 function fixture(t) {
   const db = openDb(':memory:');
@@ -56,6 +65,8 @@ test('a burst of separate approvals survives a busy supervisor and a restart as 
   await restarted.supervise();
   await restarted.supervise();
   assert.equal(messages.length, 1);
+  assert.match(messages[0], /Resume the same thread/);
+  assert.match(messages[0], /instead of repeating reminders/);
   assert.match(messages[0], /64 not started/);
 });
 
@@ -125,6 +136,7 @@ test('existing runs keep one launcher until handover, including across a restart
   assert.doesNotMatch(launches[0].prompt, /t3_thread_send|notifyOnCompletion/);
   assert.match(launches[0].prompt, /Do not send messages to the supervisor/);
   assert.match(launches[0].prompt, /explicit grant/);
+  assert.match(launches[0].prompt, /Reserve BLOCKED for an indispensable owner action/);
   assert.equal(jobs.all()[0].thread_id, 'worker-1');
   await approve(2, { body: 'See #1' });
   await manager.supervise();

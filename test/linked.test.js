@@ -105,7 +105,7 @@ for (const mismatch of [false, true]) test('pinned group launches once through T
   const hosts = ['pc', 'remote'].map(id => ({ id, local: id === 'pc', reachable: id === 'pc', os: 'linux',
     projects: new Map([['a/b', { title: 'Example', root: '/repo', projectId: id + '-project' }]]),
     accounts: [{ id: 'a', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: { id: 'effort', values: ['medium', 'high'] } }] }] }));
-  const real = createMachines({ mcp });
+  const real = createMachines({ localId: 'pc', mcp });
   const machines = { ...real, all: () => hosts, get: id => hosts.find(m => m.id === id), refresh() {},
     read: (env, id) => id === 'neon' ? { thread: { threadId: id, status: 'running' } } : real.read(env, id) };
   const jobs = createJobs({ db, machines, onChange() {} });

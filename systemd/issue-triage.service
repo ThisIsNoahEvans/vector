@@ -6,12 +6,9 @@ After=network-online.target t3code.service
 WorkingDirectory=%h/dev/triage
 ExecStart=/usr/bin/node server.js
 Environment=PORT=4190
-Environment=HOSTS=127.0.0.1,10.45.1.88
-# The Cloudflare tunnel's machine: allowed to pass on a public hostname
-Environment=PROXIES=10.45.1.1
-# The Developer Grok Bot. Its token is read from ~/.devbotbearer
-Environment=GROK_WEBHOOK=https://api2.cursor.sh/automations/webhook/8fc2ee54-9d66-5e6c-905d-8059f049b8f9
+Environment=HOSTS=127.0.0.1
 Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/issue-triage/environment
 UMask=0077
 Restart=always
 RestartSec=5
