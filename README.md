@@ -29,17 +29,45 @@ New runs use automatic launches. A run already active during the upgrade retains
 
 ## Grok bot
 
-Questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.
+When configured, questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.
 
 Replies come back through MCP at `/mcp` (tools `waiting`, `progress`, `answer`) or `POST /hooks/answer` with `{"job": 1, "message": "..."}`. Both need `Authorization: Bearer <key>`, using the key in `data/grok-key`. That key can read and answer, but not approve or close issues or change settings. An answer does reach an agent with full access, so keep the key private.
 
-## Run
+## Set up supervised runs
 
-    cp systemd/issue-triage.service ~/.config/systemd/user/
-    systemctl --user daemon-reload && systemctl --user enable --now issue-triage
+Use a trusted Linux account on a machine that stays awake. Workers run with full access. The service reads T3’s local project database and provider caches, so run it as the same user as T3. No npm packages are required.
+
+1. Clone this repository into `~/dev/triage`. Install Node 24 with npm, Python 3, Git, GitHub CLI, T3 Code with the `t3` CLI and Claude Code with the `claude` CLI. Run `gh auth login`. Check that the service user can fetch, push, sign commits, merge with merge commits and deploy the projects you plan to approve.
+2. Start T3, open **No project** for the supervisor and add a GitHub checkout with an `origin` remote. Sign in to Claude Code for sorting and enable its Claude Agent provider in T3. The selected Claude configuration directory needs a readable `settings.json` (an empty JSON object is enough for default settings). Enable Antigravity with `gemini-pro-orchestrator-neon` and at least one supported worker model with effort options. Refresh T3’s model lists and usage limits.
+3. The repository includes [model-routing-guide](skills/model-routing-guide/SKILL.md). Install that directory under `~/.agents/skills/` on agent hosts that lack the skill. Keep existing installations current. Triage loads the first guide found under `~/.claude2/skills`, `~/.agents/skills` or `~/.codex/skills`, then uses the bundled copy. An explicit `ROUTING_SKILL` directory takes precedence. Keep the scorer and model rules together when updating them.
+4. Run these checks from the checkout with the same environment as the service. The doctor checks local configuration, GitHub authentication and available models without starting threads. It cannot prove deployment access or that a remote worker will start.
+
     npm test
+    npm run doctor
 
-Open http://127.0.0.1:4190 on this PC. Machines on the LAN need the key in `data/access-key`. The LAN address is plain HTTP and is set by `HOSTS` in the unit file.
+For a disposable read-only smoke test, run the following command, open http://127.0.0.1:4191 and stop with Ctrl+C. Leave controls alone. Background work is off, but interactive actions can still change GitHub.
+
+    NO_BACKGROUND=1 DATA_DIR="$(mktemp -d)" HOSTS=127.0.0.1 PORT=4191 npm start
+
+### Install the service
+
+The unit assumes `/usr/bin/node` and `~/dev/triage`. Adjust the unit paths and PATH for your host if needed. The default listener is loopback only. For overrides, copy [environment.example](systemd/environment.example) to `~/.config/issue-triage/environment` with mode 600. Keep local settings and credentials out of Git. When upgrading an older unit, transfer its HOSTS, PROXIES and GROK_WEBHOOK settings before replacing it. Set T3CODE_HOME if T3 uses a directory other than `~/.t3`.
+
+    mkdir -p ~/.config/systemd/user
+    cp systemd/issue-triage.service ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable --now issue-triage
+    systemctl --user is-active issue-triage
+
+Open http://127.0.0.1:4190 locally. If your browser blocks that port, set `PORT=4191` in the environment file, restart the service and export `TRIAGE_URL=http://127.0.0.1:4191` for manual CLI commands. For unattended runs keep T3 and the user service running after logout.
+
+Keep orchestrator mode enabled. Start with one low-risk approval in a test repository where deployment is safe. Check `bin/triage list` for launcher `triage`, follow the worker with `bin/triage board` and confirm Neon verifies the merged PR, deployment and closed issue before increasing limits. Only the owner can approve more work. For other hosts, use **Connect to T3** in Settings and verify each host’s project access.
+
+Before restarting an existing service check that no job is starting. Restarting mid-launch can require manual reconciliation. Running workers survive a restart. Never start a second service on the same database.
+
+### Network access
+
+HOSTS is a comma-separated list of bind addresses. Keep 127.0.0.1 for the supervisor CLI. LAN clients need the key in `data/access-key`. Direct LAN traffic uses plain HTTP, so prefer a secure tunnel.
 
 `PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors need no key, so the proxy must do its own sign-in: anyone it lets through can approve issues. `/mcp` and `/hooks/answer` always need the Grok key.
 
@@ -50,3 +78,5 @@ State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and 
 `bin/triage board` shows unfinished workers by repository. A shared worker appears once with all its job numbers. Each row includes its T3 address, the latest status, supervisor notes and PRs (repository, number, state and whether watched). A settled thread whose job is unfinished stays visible for verification or recovery.
 
 Workers request the merge slot in their own final status line. They do not need to send a separate message. The monitor reads changed turns and batches updates for Neon. Neon checks the current evidence before granting a slot, records the grant with `note`, verifies deployment before releasing it and processes unrelated repositories in parallel. Only Neon can grant the next slot. A report alone never marks a job done.
+
+On each pass Neon reads unfinished workers that stopped, checks for genuine waits and resumes the same thread with a concrete next step when safe. It records attempts and changes approach if a blocker persists. Active checks, other workers’ slots, pauses and withdrawals are respected. Neon finishes safe work first and asks only for indispensable input such as a private sign-in, access grant or unresolved owner decision. Other jobs continue while the owner is away.

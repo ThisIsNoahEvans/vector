@@ -1,0 +1,9 @@
+# Optional overrides for ~/.config/issue-triage/environment (mode 600).
+# Use absolute paths. Do not put tokens in this file.
+# PORT=4191
+# HOSTS=127.0.0.1
+# PROXIES=
+# GROK_WEBHOOK=
+# GROK_TOKEN_FILE=/absolute/path/to/token
+# T3CODE_HOME=/absolute/path/to/.t3
+# ROUTING_SKILL=/absolute/path/to/model-routing-guide
