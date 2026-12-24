@@ -483,3 +483,19 @@ test('a stale run cannot receive a reply and a withdrawal during delivery stays 
   await jobs.act(1, 'send', 'Green');
   assert.equal(jobs.all()[0].state, 'cancelled');
 });
+
+test('a withdrawal while disconnected retries on the same run after restart', async t => {
+  const { machines, jobs, messages, approve, makeManager } = fixture(t);
+  await approve(1);
+  const queue = machines.queue;
+  machines.queue = async () => { throw new Error('disconnected'); };
+  t.mock.method(console, 'warn', () => {});
+  await jobs.act(1, 'cancel');
+  assert.equal(jobs.all()[0].state, 'cancelled');
+  machines.queue = queue;
+  const restarted = makeManager();
+  await restarted.supervise();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /withdrew job 1/);
+});
