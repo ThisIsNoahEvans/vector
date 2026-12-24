@@ -266,6 +266,19 @@ test('a late health check cannot overwrite a replacement worker', async t => {
   assert.equal(jobs.all()[0].worker_status, null);
 });
 
+test('the first observation waits for linked machines to be discovered', async t => {
+  const { jobs, machines, manager, approve, handover } = withHosts(t);
+  await handover();
+  await approve(1, { pick: { env: 'remote' } });
+  await manager.supervise();
+  const host = machines.get('remote');
+  host.reachable = false;
+  machines.refresh = async () => { host.reachable = true; };
+  machines.recentThreads = async () => new Map([['worker-1', { threadId: 'worker-1', status: 'running' }]]);
+  await manager.monitor();
+  assert.equal(jobs.all()[0].worker_status, 'running');
+});
+
 test('recheck a paused or withdrawn group after the fetch and before contacting T3', async t => {
   const { db, jobs, machines, manager, approve, handover } = withHosts(t);
   await handover();
