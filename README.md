@@ -44,3 +44,9 @@ Open http://127.0.0.1:4190 on this PC. Machines on the LAN need the key in `data
 `PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors need no key, so the proxy must do its own sign-in: anyone it lets through can approve issues. `/mcp` and `/hooks/answer` always need the Grok key.
 
 State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
+
+## Neon’s worker board
+
+`bin/triage board` shows unfinished workers by repository. A shared worker appears once with all its job numbers. Each row includes its T3 address, the latest status, supervisor notes and PRs (repository, number, state and whether watched). A settled thread whose job is unfinished stays visible for verification or recovery.
+
+Workers request the merge slot in their own final status line. They do not need to send a separate message. The monitor reads changed turns and batches updates for Neon. Neon checks the current evidence before granting a slot, records the grant with `note`, verifies deployment before releasing it and processes unrelated repositories in parallel. Only Neon can grant the next slot. A report alone never marks a job done.

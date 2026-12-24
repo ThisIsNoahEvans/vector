@@ -3,12 +3,12 @@
 import { request } from 'node:http';
 
 const [action, a, ...rest] = process.argv.slice(2);
-const usage = 'triage list | handover THREAD | brief JOB | started JOB THREAD [ENV] [MODEL] | note JOB TEXT | ask JOB TEXT | done JOB | report < file';
+const usage = 'triage board | list | handover THREAD | brief JOB | started JOB THREAD [ENV] [MODEL] | note JOB TEXT | ask JOB TEXT | done JOB | report < file';
 const fail = (m) => { console.error(m); process.exit(1); };
-if (!['list', 'handover', 'brief', 'started', 'note', 'ask', 'done', 'report'].includes(action)) fail(usage);
+if (!['board', 'list', 'handover', 'brief', 'started', 'note', 'ask', 'done', 'report'].includes(action)) fail(usage);
 const body = { action };
 if (action === 'handover') body.thread = a;
-else if (!['list', 'report'].includes(action)) {
+else if (!['board', 'list', 'report'].includes(action)) {
   body.job = Number(a);
   if (!Number.isInteger(body.job)) fail(`Give the job number.\n${usage}`);
 }
