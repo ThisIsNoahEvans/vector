@@ -180,3 +180,149 @@ for (const mismatch of [false, true]) test('pinned group launches once through T
     assert.equal(j.pick.env, 'remote');
   }
 });
+
+test('refreshing a verified shared worker reconciles auto-routed siblings without losing state or details', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  db.exec("INSERT INTO runs (state, tried, created_at) VALUES ('active', '[]', 0)");
+  const pc = {
+    id: 'pc', label: 'PC', os: 'linux', reachable: true,
+    projects: new Map([['a/b', { projectId: 'p' }]]),
+    accounts: [
+      { id: 'a1', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: { id: 'effort', values: ['medium', 'high'] } }] },
+      { id: 'a2', driver: 'antigravity', models: [{ id: 'gemini-4-neon', effort: { id: 'effort', values: ['medium', 'high'] } }] },
+    ],
+  };
+  let threadState = { threadId: 'shared', providerInstanceId: 'a1', model: 'claude-opus-5-6' };
+  const machines = {
+    localId: 'pc', all: () => [pc], get: id => id === 'pc' ? pc : null, refresh() {},
+    read: (env, threadId) => ({ thread: threadId === 'shared' ? { ...threadState } : { threadId } }),
+    threadUrl: () => 'url',
+  };
+  const jobs = createJobs({ db, machines, onChange() {} });
+  const manager = createOrchestrator({ db, jobs, machines });
+  const list = async () => (await manager.command({ action: 'list' })).issues;
+  const job = id => jobs.all().find(j => j.id === id);
+  function add(n, { pick = null, auto = 1, requested = {}, note = '' } = {}) {
+    db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES (?, 'a/b', ?, ?, 'h')")
+      .run('a/b#' + n, n, JSON.stringify({ title: 'Fix ' + n, body: 'See #1', prs: [] }));
+    db.prepare("INSERT INTO jobs (issue_id, state, auto, created_at, run_id, pick, requested, note) VALUES (?, 'queued', ?, 0, 1, ?, ?, ?)")
+      .run('a/b#' + n, auto, pick ? JSON.stringify(pick) : null, JSON.stringify(requested), note);
+  }
+
+  // Two auto-routed jobs share a worker, one with a machine-only pin, waiting state, detail and note.
+  add(1, { pick: { env: 'pc', requiredEnv: 'pc' }, requested: { env: 'pc', label: 'PC' }, note: 'keep note' });
+  add(2);
+  await manager.command({ action: 'started', job: 1, thread: 'shared', env: 'pc', model: 'a1/claude-opus-5-6' });
+  await manager.command({ action: 'started', job: 2, thread: 'shared', env: 'pc', model: 'a1/claude-opus-5-6' });
+  jobs.set(1, {
+    state: 'waiting', detail: 'Watching PR #9',
+    pick: JSON.stringify({ env: 'pc', requiredEnv: 'pc', label: 'PC', account: 'a1', model: 'claude-opus-5-6', effort: 'high' }),
+  });
+
+  // Switch the worker's model on T3 and re-register only job 2.
+  threadState = { threadId: 'shared', providerInstanceId: 'a2', model: 'gemini-4-neon' };
+  await assert.rejects(
+    manager.command({ action: 'started', job: 2, thread: 'shared', env: 'pc', model: 'a1/claude-opus-5-6' }),
+    /T3 reports a2\/gemini-4-neon/
+  );
+  await manager.command({ action: 'started', job: 2, thread: 'shared', env: 'pc', model: 'a2/gemini-4-neon' });
+
+  // Sibling job 1 was refreshed in place while preserving state, detail, note and explicit machine pin.
+  assert.equal(job(1).state, 'waiting');
+  assert.equal(job(1).detail, 'Watching PR #9');
+  assert.equal(job(1).note, 'keep note');
+  assert.equal(job(1).pick.account, 'a2');
+  assert.equal(job(1).pick.model, 'gemini-4-neon');
+  assert.equal(job(1).pick.requiredEnv, 'pc');
+  assert.deepEqual(job(1).requested, { env: 'pc', label: 'PC' });
+
+  // A third compatible auto-routed job can join without manual repair.
+  add(3);
+  const rows = await list();
+  assert.equal(rows.find(r => r.job === 3).joinThread, 'shared');
+
+  // Even if stale automatic records already exist in the DB, describeGroup reconciles them via T3.
+  jobs.set(1, {
+    state: 'waiting', detail: 'Still watching PR #9',
+    pick: JSON.stringify({ env: 'pc', requiredEnv: 'pc', label: 'PC', account: 'a1', model: 'claude-opus-5-6', effort: 'high' }),
+  });
+  const reconciled = await list();
+  assert.equal(reconciled.find(r => r.job === 3).joinThread, 'shared');
+  assert.equal(job(1).state, 'waiting');
+  assert.equal(job(1).detail, 'Still watching PR #9');
+  assert.equal(job(1).pick.account, 'a2');
+  assert.equal(job(1).pick.model, 'gemini-4-neon');
+  assert.equal(job(1).pick.requiredEnv, 'pc');
+});
+
+test('conflicting pins, multiple workers and unverified or forbidden models still block shared joins', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  db.exec("INSERT INTO runs (state, tried, created_at) VALUES ('active', '[]', 0)");
+  const pc = {
+    id: 'pc', label: 'PC', os: 'linux', reachable: true,
+    projects: new Map([['a/b', { projectId: 'p' }]]),
+    accounts: [
+      { id: 'a1', driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort: { id: 'effort', values: ['medium', 'high'] } }] },
+      { id: 'a2', driver: 'antigravity', models: [{ id: 'gemini-4-neon', effort: { id: 'effort', values: ['medium', 'high'] } }] },
+    ],
+  };
+  let readImpl = (env, threadId) => ({ thread: { threadId, providerInstanceId: 'a2', model: 'gemini-4-neon' } });
+  const machines = {
+    localId: 'pc', all: () => [pc], get: id => id === 'pc' ? pc : null, refresh() {},
+    read: (env, threadId) => readImpl(env, threadId), threadUrl: () => 'url',
+  };
+  const jobs = createJobs({ db, machines, onChange() {} });
+  const manager = createOrchestrator({ db, jobs, machines });
+  const list = async () => (await manager.command({ action: 'list' })).issues;
+  const job = id => jobs.all().find(j => j.id === id);
+  function add(n, { state = 'queued', thread = null, pick = null, auto = 1, requested = {} } = {}) {
+    db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES (?, 'a/b', ?, ?, 'h')")
+      .run('a/b#' + n, n, JSON.stringify({ title: 'Fix ' + n, body: 'See #1', prs: [] }));
+    db.prepare("INSERT INTO jobs (issue_id, state, auto, thread_id, created_at, run_id, pick, requested) VALUES (?, ?, ?, ?, 0, 1, ?, ?)")
+      .run('a/b#' + n, state, auto, thread, pick ? JSON.stringify(pick) : null, JSON.stringify(requested));
+  }
+
+  // Two auto-routed jobs with stale mismatch + one queued auto-routed job.
+  add(1, { state: 'running', thread: 'shared', pick: { env: 'pc', account: 'a1', model: 'claude-opus-5-6' } });
+  add(2, { state: 'running', thread: 'shared', pick: { env: 'pc', account: 'a2', model: 'gemini-4-neon' } });
+  add(3);
+
+  // 1. Unverified: T3 omits providerInstanceId/model -> stays held.
+  readImpl = (env, threadId) => ({ thread: { threadId } });
+  assert.equal((await list()).find(r => r.job === 3).joinThread, undefined);
+  assert.match((await list()).find(r => r.job === 3).waitFor, /incompatible/);
+  assert.equal(job(1).pick.model, 'claude-opus-5-6');
+
+  // 2. Unverified: T3 read fails -> stays held.
+  readImpl = () => { throw new Error('offline'); };
+  assert.equal((await list()).find(r => r.job === 3).joinThread, undefined);
+
+  // 3. Unverified: unknown account on machine -> stays held.
+  readImpl = (env, threadId) => ({ thread: { threadId, providerInstanceId: 'ghost', model: 'gemini-4-neon' } });
+  assert.equal((await list()).find(r => r.job === 3).joinThread, undefined);
+
+  // 4. Forbidden: banned model (Carbon) -> stays held.
+  readImpl = (env, threadId) => ({ thread: { threadId, providerInstanceId: 'a2', model: 'gemini-3-carbon' } });
+  assert.equal((await list()).find(r => r.job === 3).joinThread, undefined);
+
+  // 5. Forbidden: cross-provider model (Claude on Antigravity) -> stays held.
+  readImpl = (env, threadId) => ({ thread: { threadId, providerInstanceId: 'a2', model: 'claude-opus-5-6' } });
+  assert.equal((await list()).find(r => r.job === 3).joinThread, undefined);
+
+  // 6. Explicit model/effort pin on sibling is never overwritten and keeps blocking.
+  readImpl = (env, threadId) => ({ thread: { threadId, providerInstanceId: 'a2', model: 'gemini-4-neon' } });
+  const pinned = { env: 'pc', requiredEnv: 'pc', account: 'a1', model: 'claude-opus-5-6', effort: 'high' };
+  jobs.set(1, { auto: 0, pick: JSON.stringify(pinned), requested: JSON.stringify(pinned) });
+  const blockedByPin = (await list()).find(r => r.job === 3);
+  assert.equal(blockedByPin.joinThread, undefined);
+  assert.match(blockedByPin.waitFor, /incompatible/);
+  assert.deepEqual(job(1).pick, pinned);
+
+  // 7. Multiple real workers still block even when models match.
+  jobs.set(1, { auto: 1, thread_id: 'other', pick: JSON.stringify({ env: 'pc', account: 'a2', model: 'gemini-4-neon' }), requested: '{}' });
+  const blockedByMulti = (await list()).find(r => r.job === 3);
+  assert.equal(blockedByMulti.joinThread, undefined);
+  assert.match(blockedByMulti.waitFor, /multiple workers/);
+});
