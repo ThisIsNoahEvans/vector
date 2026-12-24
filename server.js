@@ -100,6 +100,11 @@ const api = {
   'GET /api/state': (_, q) => (Number(q.get('rev')) === rev ? { rev, unchanged: true } : state()),
   'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
   'GET /api/plan': (_, q) => jobs.plan(row(q.get('id')).id, q.get('env') || undefined),
+  'POST /api/plan': async (b) => {
+    const { id } = row(b.id);
+    await machines.refresh({ full: true });
+    return jobs.plan(id, b.env || undefined);
+  },
   'POST /api/approve': async (b) => {
     const out = await each(b.ids, (r) => {
       if (!r.open) throw new Error('This issue is closed');
