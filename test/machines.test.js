@@ -99,6 +99,18 @@ test('a machine with only weaker models is passed over, but a fixed machine is k
   assert.equal((await choose(ranking, (id) => accs[id], { c: 9, env: 'weak' })).weaker, true);
   await assert.rejects(choose(ranking, (id) => accs[id], { c: 9, env: 'none' }), /not answering/);
 });
+test('a machine with the account the owner put first is preferred, but not when it is full', async () => {
+  const effort = { id: 'effort', values: ['medium', 'high'] };
+  const claude = (label) => ({ id: `id-${label}`, label, driver: 'claudeAgent', models: [{ id: 'claude-opus-5-6', effort }] });
+  const accs = { pc: [claude('Claude 1')], mac: [claude('Claude 1'), claude('Claude 2')] };
+  const priority = [{ driver: 'claudeAgent', label: 'Claude 2', until: null }];
+  const go = (macReady, over) => choose([{ id: 'pc', ok: true, ready: true }, { id: 'mac', ok: true, ready: macReady }], (id) => accs[id], { c: 9, priority, ...over });
+  const got = await go(true);
+  assert.deepEqual([got.env, got.ranked[0].account], ['mac', 'id-Claude 2']);
+  assert.equal((await go(true, { priority: [] })).env, 'pc');
+  assert.equal((await go(false)).env, 'pc');
+  assert.equal((await go(true, { env: 'pc' })).env, 'pc');
+});
 
 test('sign-in, a forgotten session, a remote launch and an ended sign-in', async (t) => {
   const seen = [];
