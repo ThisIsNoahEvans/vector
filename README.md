@@ -4,7 +4,7 @@ A local web page for deciding what happens to open GitHub issues across every T3
 
 - Reads open issues for each T3 project with a GitHub remote, every ten minutes.
 - Sorts new or changed issues with Claude Sonnet (`lib/classify.js`): type, how far an agent can get, plain summary, suggestion, difficulty and risks. Calls go through the account's own `ANTHROPIC_BASE_URL`, so Veil still applies.
-- Approve hands the issue to a Gemini Neon Orchestrator thread (`lib/orchestrator.js`), which starts and supervises the worker threads until everything is finished, then writes a rundown. It reports back through `bin/triage`. The server wakes it every 20 minutes and starts a new one, up to four in all, if it dies.
+- After the ten-second undo window, Triage starts approved work as space opens up. Gemini Neon Orchestrator supervises each worker, resolves blockers, coordinates merge and deployment slots per repository, verifies outcomes and writes the rundown. It reports through `bin/triage`. The server starts a replacement, up to four supervisors in all, if it dies.
 - In orchestrator mode, explicit GitHub issue references in titles, bodies and synced comments group approved unfinished jobs in the same run. One worker gets all their briefs and opens one PR per repository. Later approvals can join an existing worker. Conflicting machine or model choices hold the group for coordination.
 - Settings can switch to one unsupervised thread per issue instead.
 - Approval covers build, merge and deploy; the exact brief is in `lib/prompt.js`.
@@ -18,6 +18,14 @@ A local web page for deciding what happens to open GitHub issues across every T3
 - In one-thread mode, threads that stop early are reminded up to three times, then listed under "Needs you".
 
 Each machine takes as many agents as its free memory, processor and disk allow (`capacity` in `lib/machines.js`), a few at a time so each batch shows in the readings before the next. Settings holds the total, per-project and optional per-machine limits.
+
+## Supervised launches
+
+Triage reserves places in order and sends up to four launch requests concurrently. A busy Neon can keep supervising while workers start. Launches wait if the supervisor is missing, stopped or waiting for an answer. If a launch cannot be confirmed, check T3 before retrying. A timeout can leave a live worker.
+
+Approval notices accumulate in the run. Neon can read changes while busy and gets a single summary when free. The service checks worker status every minute and wakes Neon periodically even without a change. A closed GitHub issue with a running worker stays under supervision until Neon verifies the outcome and records it with `bin/triage done JOB`.
+
+New runs use automatic launches. A run already active during the upgrade retains its old launcher. Before switching it over, have Neon stop launching and register all outstanding starts. Resolve any uncertain launches and then run `bin/triage handover THREAD_ID` with the active supervisor's thread ID. Check `bin/triage list` for `"launcher": "triage"`. Neon still handles explicit `joinThread` additions and recovery.
 
 ## Grok bot
 
