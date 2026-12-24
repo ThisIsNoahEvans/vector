@@ -383,7 +383,7 @@ function applyLocalDecision(path, ids, body) {
     for (const id of ids) {
       const i = S.issues.find((x) => x.id === id);
       if (i && !liveJob(id)) {
-        S.jobs.unshift({ id: `pending-${id}`, issue_id: id, state: 'queued', title: i.title, url: i.url, pick: body.pick ?? null, created_at: Date.now() });
+        S.jobs.unshift({ id: `pending-${id}`, issue_id: id, state: 'queued', title: i.title, url: i.url, requested: body.pick ?? {}, pick: body.pick ?? null, created_at: Date.now() });
       }
     }
   }
@@ -532,11 +532,14 @@ function approvePanel(i) {
     machine.classList.remove('is-loading');
     model.classList.remove('is-loading');
     effort.classList.remove('is-loading');
-    machine.replaceChildren(...p.machines.map((m, n) => h('option', { value: m.id, disabled: !m.ok, selected: m.id === (p.choice?.env ?? env) }, m.ok ? `${m.label}${n === 0 ? ' (suggested)' : ''}` : `${m.label}, ${m.reasons[0]}`)));
+    const suggested = p.machines.find(m => m.id === p.choice?.env);
+    machine.replaceChildren(
+      h('option', { value: '', selected: !env }, !env && suggested ? `Automatic (currently ${suggested.label})` : 'Automatic'),
+      ...p.machines.map((m, n) => h('option', { value: m.id, disabled: !m.ok, selected: m.id === env }, m.ok ? `${m.label}${n === 0 ? ' (suggested)' : ''}` : `${m.label}, ${m.reasons[0]}`)));
     if (env && !p.machines.some(m => m.id === env)) {
       machine.prepend(h('option', { disabled: true, selected: true }, 'Selected machine unavailable'));
     }
-    machine.disabled = !p.machines.some((m) => m.ok);
+    machine.disabled = !env && !p.machines.some((m) => m.ok);
     const unavailable = (message) => {
       model.disabled = effort.disabled = true;
       fill(model, h('option', {}, 'Unavailable'));
@@ -616,10 +619,11 @@ function approvePanel(i) {
       } else void load(false, true);
     }
   };
-  machine.addEventListener('change', () => { env = machine.value; fixed = null; void load(); });
+  machine.addEventListener('change', () => { env = machine.value || null; fixed = null; void load(); });
   function fixModel() {
     const { account, m } = find();
     env = plan.choice.env;
+    machine.value = env;
     fixed = { account: account.id, model: m, effort: effort.disabled ? null : effort.value };
     explain();
   }
@@ -767,6 +771,12 @@ function runPanel() {
 /** Plain text with working links; the report is written by an agent, so it is never treated as HTML. */
 const linkify = (text) => text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 $2').split(/(https?:\/\/[^\s)>\]]+)/).map((s, i) => (i % 2 ? ext(s, s.replace('https://github.com/', '')) : s));
 
+function placement(pick) {
+  if (!pick?.env) return 'Automatic';
+  const label = pick.label ?? S.machines.find(m => m.id === pick.env)?.label ?? pick.env;
+  return [label, pick.model ?? 'automatic model', pick.effort].filter(Boolean).join(' · ');
+}
+
 function job(j, typed) {
   const rowButtons = [];
   const act = (btn, busyText, action, message, extras = []) => withBusy(btn, busyText, async () => {
@@ -783,7 +793,9 @@ function job(j, typed) {
   if (cancelBtn) rowButtons.push(cancelBtn);
 
   return h('div', { class: 'job' },
-    h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${j.pick?.env ? `on ${j.pick.label ?? S.machines.find((m) => m.id === j.pick.env)?.label ?? 'another machine'}, ` : ''}${j.pick?.model ? `${j.pick.model}${j.pick.effort ? ` ${j.pick.effort}` : ''}` : 'model chosen at start'}, ${ago(at)}`),
+    h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${ago(at)}`),
+      h('p', { class: 'small muted' }, 'Requested · ', j.requested ? placement(j.requested) : 'Not recorded'),
+      h('p', { class: 'small muted' }, 'Actual · ', j.thread_id ? placement(j.pick) : 'No confirmed worker'),
       (j.detail || j.state === 'starting') && h('p', { class: j.state === 'needs_you' ? 'warn' : 'muted' }, j.detail ?? 'Starting its thread')),
     h('div', { class: 'row' }, j.link && ext(j.link, 'Open thread'), retryBtn, cancelBtn),
     j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act(sendBtn, 'Sending…', 'send', reply.value, [reply, ...rowButtons]); } }, reply, sendBtn));
