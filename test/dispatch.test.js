@@ -194,3 +194,74 @@ test('hold launches on undo, pause, missing oversight, withdrawal and uncertain 
   assert.equal(jobs.all()[0].state, 'needs_you');
   assert.match(jobs.all()[0].detail, /Check T3/);
 });
+
+test('shared workers generate one status digest, including idle turns between observations', async t => {
+  const { db, jobs, supervisor, machines, manager, approve, handover, messages, makeManager } = withHosts(t);
+  await handover();
+  await approve(1, { pick: { env: 'remote' } });
+  await approve(2, { body: 'See #1' });
+  await manager.supervise();
+  let pages = 0;
+  const worker = { threadId: 'worker-1', status: 'completed', latestRunId: 'turn1' };
+  machines.recentThreads = async env => {
+    assert.equal(env, 'remote');
+    pages++;
+    return new Map([[worker.threadId, worker]]);
+  };
+  db.exec("UPDATE issues SET open = 0 WHERE number = 1");
+  await manager.monitor();
+  assert.equal(pages, 1);
+  await manager.supervise();
+  assert.equal(messages.length, 0);
+  const restarted = makeManager();
+  supervisor.status = 'completed';
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Jobs 2, 1 — completed/);
+  assert.ok(jobs.all().every(j => j.state === 'running'));
+  await restarted.monitor();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  db.exec('UPDATE runs SET last_tick=last_tick-100');
+  worker.latestRunId = 'turn2';
+  await restarted.monitor();
+  await restarted.supervise();
+  assert.equal(messages.length, 2);
+  await restarted.command({ action: 'ask', job: 1, text: 'Rollout failed' });
+  await restarted.supervise();
+  assert.equal(jobs.all().find(j => j.id === 1).state, 'needs_you');
+});
+
+test('a failed worker, lost contact and recovery reach Neon without re-launching or completing the job', async t => {
+  const { db, jobs, supervisor, machines, manager, approve, handover, launches, messages } = withHosts(t);
+  await handover();
+  await approve(1, { pick: { env: 'remote' } });
+  await manager.supervise();
+  supervisor.status = 'completed';
+  for (const status of ['failed', 'unreachable', 'running']) {
+    db.exec('UPDATE runs SET last_tick=last_tick-100');
+    machines.recentThreads = async () => {
+      if (status === 'unreachable') throw new Error('offline');
+      return new Map([['worker-1', { threadId: 'worker-1', status }]]);
+    };
+    await manager.monitor();
+    await manager.supervise();
+    assert.match(messages.at(-1), new RegExp('Jobs 1 — ' + status));
+  }
+  assert.equal(messages.length, 3);
+  assert.equal(launches.length, 1);
+  assert.equal(jobs.all()[0].state, 'running');
+});
+
+test('a late health check cannot overwrite a replacement worker', async t => {
+  const { jobs, machines, manager, approve, handover } = withHosts(t);
+  await handover();
+  await approve(1);
+  await manager.supervise();
+  machines.recentThreads = async () => {
+    jobs.set(1, { thread_id: 'replacement' });
+    return new Map([['worker-1', { threadId: 'worker-1', status: 'failed' }]]);
+  };
+  await manager.monitor();
+  assert.equal(jobs.all()[0].worker_status, null);
+});

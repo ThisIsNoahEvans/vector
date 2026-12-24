@@ -237,5 +237,6 @@ for (const host of HOSTS) {
 const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };
 if (process.env.NO_BACKGROUND !== '1') {
   loop(() => sync.sync(), SYNC_EVERY);
+  loop(() => orchestrator.monitor(), 60_000);
   loop(async () => { await machines.refresh(); await jobs.supervise(); await orchestrator.supervise(); jobs.pump(); await notifier.flush(); }, 30_000);
 }
