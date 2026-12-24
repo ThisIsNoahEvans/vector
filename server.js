@@ -36,7 +36,22 @@ const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
 const notifier = createNotifier({ db, jobs, publicUrl, onChange });
 const grok = createGrok({ db, jobs, notifier });
-const work = async () => { await orchestrator.assign(); jobs.pump(); };
+let dispatchTimer;
+function dispatchSoon() {
+  if (process.env.NO_BACKGROUND === '1' || dispatchTimer) return;
+  dispatchTimer = setTimeout(async () => {
+    dispatchTimer = null;
+    try {
+      await machines.refresh();
+      await orchestrator.supervise();
+    } catch (e) { console.warn('dispatch:', e.message); }
+  }, 1000);
+}
+const work = async () => {
+  await orchestrator.assign();
+  if (orchestrator.active()?.dispatch) dispatchSoon();
+  jobs.pump();
+};
 
 /* Access: this machine and the listed proxies are trusted; anything else needs the key, kept as a cookie. */
 const keyFile = join(DATA, 'access-key');
@@ -140,7 +155,12 @@ const api = {
   },
   'POST /api/later': (b) => each(b.ids, (r) => { db.prepare('UPDATE issues SET later = ? WHERE id = ?').run(b.later ? 1 : 0, r.id); }),
   'POST /api/job': async (b) => { await jobs.act(b.id, b.action, text(b.message)); await work(); return { ok: true }; },
-  'POST /api/run': async (b) => { const out = await orchestrator.command(b); if (['ask', 'report'].includes(b.action)) notifier.soon(); return out; },
+  'POST /api/run': async (b) => {
+    const out = await orchestrator.command(b);
+    if (['ask', 'report'].includes(b.action)) notifier.soon();
+    if (['handover', 'done', 'ask'].includes(b.action)) dispatchSoon();
+    return out;
+  },
   'POST /api/run/resume': () => { orchestrator.resume(); return { ok: true }; },
   'GET /api/grok': () => ({ key: grokKey, url: publicUrl() && `${publicUrl()}/mcp` }),
   'POST /api/grok/test': async () => { await notifier.test(); return { ok: true }; },

@@ -265,3 +265,38 @@ test('a late health check cannot overwrite a replacement worker', async t => {
   await manager.monitor();
   assert.equal(jobs.all()[0].worker_status, null);
 });
+
+test('recheck a paused or withdrawn group after the fetch and before contacting T3', async t => {
+  const { db, jobs, machines, manager, approve, handover } = withHosts(t);
+  await handover();
+  await approve(1);
+  await approve(2, { body: 'See #1' });
+  machines.start = async ({ beforeStart }) => {
+    assert.equal(beforeStart(), true);
+    setSettings(db, { paused: true });
+    assert.equal(beforeStart(), false);
+    setSettings(db, { paused: false });
+    await jobs.act(2, 'cancel');
+    assert.equal(beforeStart(), false);
+    return null;
+  };
+  await manager.supervise();
+  assert.deepEqual(jobs.all().map(j => [j.state, j.pick?.env]), [['cancelled', 'pc'], ['queued', undefined]]);
+});
+
+test('a question raised while dispatching never receives a routine wake', async t => {
+  const { supervisor, machines, manager, approve, handover, messages } = withHosts(t);
+  await handover();
+  await approve(1);
+  const start = machines.start;
+  supervisor.status = 'completed';
+  machines.start = opts => {
+    supervisor.pendingRequestCount = 1;
+    return start(opts);
+  };
+  await manager.supervise();
+  assert.equal(messages.length, 0);
+  supervisor.pendingRequestCount = 0;
+  await manager.supervise();
+  assert.equal(messages.length, 1);
+});
