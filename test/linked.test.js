@@ -48,6 +48,8 @@ test('list offers one launch, respects pinned choices and joins later work to th
   assert.equal(blocked.startNow, false);
   assert.equal(blocked.joinThread, undefined);
   assert.match(blocked.waitFor, /incompatible/);
+  await assert.rejects(manager.command({ action: 'brief', job: 4 }), /incompatible/);
+  await assert.rejects(manager.command({ action: 'started', job: 4, thread: 'shared', env: 'pc' }), /another machine/);
 });
 
 test('machine-only picks survive omitted environments, mismatches and retries', async t => {
@@ -81,6 +83,9 @@ test('machine-only picks survive omitted environments, mismatches and retries', 
   await manager.command(started);
   await assert.rejects(manager.command({ ...started, env: 'pc' }), /another machine/);
   assert.equal(jobs.all()[0].pick.requiredEnv, 'remote');
+  assert.deepEqual(jobs.all()[0].requested, { env: 'remote' });
+  jobs.set(1, { pick: JSON.stringify({ env: 'pc' }) });
+  await assert.rejects(manager.command({ ...started, env: 'pc' }), /another machine/);
 });
 
 import { createMachines } from '../lib/machines.js';
