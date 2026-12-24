@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, setSettings } from '../lib/db.js';
-import { createJobs } from '../lib/jobs.js';
+import { createMachines } from '../lib/machines.js';
+import { createJobs, scheduleApproval, UNDO_MS } from '../lib/jobs.js';
 import { createOrchestrator, orchestratorBrief } from '../lib/orchestrator.js';
 
 test('new and replacement supervisors actively resume workers within owner boundaries', () => {
@@ -26,7 +27,7 @@ function fixture(t) {
       assert.equal(id, 'neon');
       return { thread: supervisor };
     },
-    send(env, id, message) {
+    queue(env, id, message) {
       assert.equal(id, 'neon');
       messages.push(message);
     },
@@ -74,17 +75,17 @@ test('a failed wake and an approval during delivery both survive until the next 
   const { supervisor, manager, machines, messages, approve } = fixture(t);
   supervisor.status = 'completed';
   await approve(1);
-  const send = machines.send;
-  machines.send = () => { throw new Error('offline'); };
+  const send = machines.queue;
+  machines.queue = () => { throw new Error('offline'); };
   t.mock.method(console, 'warn', () => {});
   await manager.supervise();
   assert.ok(manager.active().last_tick < manager.active().last_added);
-  machines.send = async (...args) => {
+  machines.queue = async (...args) => {
     send(...args);
     await approve(2);
   };
   await manager.supervise();
-  machines.send = send;
+  machines.queue = send;
   await manager.supervise();
   await manager.supervise();
   assert.equal(messages.length, 2);
@@ -408,4 +409,46 @@ test('retry missing worker details without repeatedly waking the supervisor', as
   machines.read = async () => ({ thread, text: 'TRIAGE: DONE' });
   await manager.monitor();
   assert.equal(jobs.all()[0].worker_status, 'verify outcome');
+});
+
+test('the approval timer and periodic checks preserve a question across restart', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const { manager, supervisor, approve, jobs, messages, makeManager } = fixture(t);
+  supervisor.status = 'waiting';
+  await approve(1, { undo: true });
+  let pass;
+  scheduleApproval(() => pass = manager.supervise());
+  t.mock.timers.tick(UNDO_MS + 100);
+  await pass;
+  assert.equal(jobs.all()[0].run_id, 1);
+  const restarted = makeManager();
+  t.mock.timers.tick(21 * 60_000);
+  await restarted.supervise();
+  assert.match(restarted.active().note, /asked a question/);
+  assert.equal(messages.length, 0);
+  assert.ok(restarted.active().last_added > restarted.active().last_tick);
+  supervisor.status = 'completed';
+  await restarted.supervise();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.equal(restarted.active().note, null);
+});
+
+test('a question after the final read leaves the wake queued as a separate turn', async t => {
+  const { manager, supervisor, approve, machines } = fixture(t);
+  supervisor.status = 'completed';
+  await approve(1);
+  const calls = [];
+  machines.queue = createMachines({ localId: 'pc', mcp: {
+    async call(name, args) {
+      supervisor.pendingRequestCount = 1;
+      calls.push({ name, ...args });
+      return { delivery: 'queued' };
+    },
+  } }).queue;
+  await manager.supervise();
+  await manager.supervise();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { name: 't3_thread_send', threadId: 'neon', mode: 'queue', message: calls[0].message });
+  assert.match(calls[0].message, /1 not started/);
 });

@@ -5,7 +5,7 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
-import { createJobs, UNDO_MS } from './lib/jobs.js';
+import { createJobs, scheduleApproval } from './lib/jobs.js';
 import { createMachines } from './lib/machines.js';
 import { createOrchestrator } from './lib/orchestrator.js';
 import { createNotifier } from './lib/notify.js';
@@ -126,7 +126,7 @@ const api = {
       if (!r.open) throw new Error('This issue is closed');
       return jobs.approve(r.id, { pick: b.pick ?? null, note: text(b.note) });
     });
-    setTimeout(() => work().catch((e) => console.warn(e.message)), UNDO_MS + 100);
+    scheduleApproval(work);
     return out;
   },
   'POST /api/close': (b) => {
