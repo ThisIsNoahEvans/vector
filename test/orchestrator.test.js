@@ -45,7 +45,7 @@ test('a question reaches Grok once, is retried after a failure, and only an answ
   db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES ('a/b#1', 'a/b', 1, ?, 'h')").run(JSON.stringify({ title: 'Fix it', url: 'https://github.com/a/b/issues/1', prs: [] }));
   db.prepare("INSERT INTO jobs (issue_id, state, auto, created_at, run_id) VALUES ('a/b#1', 'running', 1, 0, 1)").run();
   const told = [];
-  const jobs = createJobs({ db, machines: { localId: 'pc', get: () => null, threadUrl: () => 'u' }, onChange() {}, tellOrchestrator: async (m) => { told.push(m); } });
+  const jobs = createJobs({ db, machines: { localId: 'pc', get: () => null, threadUrl: () => 'u' }, onChange() {}, tellOrchestrator: async (job, m) => { told.push(m); } });
   const got = []; let code = 500;
   const srv = http.createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; got.push([q.headers.authorization, JSON.parse(b)]); r.writeHead(code); r.end(); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r)); t.after(() => srv.close());

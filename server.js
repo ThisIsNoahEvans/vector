@@ -5,7 +5,7 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
-import { createJobs, UNDO_MS } from './lib/jobs.js';
+import { createJobs, scheduleApproval } from './lib/jobs.js';
 import { createMachines } from './lib/machines.js';
 import { createOrchestrator } from './lib/orchestrator.js';
 import { createNotifier } from './lib/notify.js';
@@ -30,7 +30,7 @@ const onChange = () => { rev += 1; };
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
-const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (m) => orchestrator.tell(m) });
+const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (job, message) => orchestrator.tell(job, message) });
 const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
@@ -126,7 +126,7 @@ const api = {
       if (!r.open) throw new Error('This issue is closed');
       return jobs.approve(r.id, { pick: b.pick ?? null, note: text(b.note) });
     });
-    setTimeout(() => work().catch((e) => console.warn(e.message)), UNDO_MS + 100);
+    scheduleApproval(work);
     return out;
   },
   'POST /api/close': (b) => {

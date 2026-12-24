@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, setSettings } from '../lib/db.js';
-import { createJobs } from '../lib/jobs.js';
+import { createMachines } from '../lib/machines.js';
+import { createJobs, scheduleApproval, UNDO_MS } from '../lib/jobs.js';
 import { createOrchestrator, orchestratorBrief } from '../lib/orchestrator.js';
 
 test('new and replacement supervisors actively resume workers within owner boundaries', () => {
@@ -26,12 +27,12 @@ function fixture(t) {
       assert.equal(id, 'neon');
       return { thread: supervisor };
     },
-    send(env, id, message) {
+    queue(env, id, message) {
       assert.equal(id, 'neon');
       messages.push(message);
     },
   };
-  const jobs = createJobs({ db, machines, onChange() {}, tellOrchestrator: async () => {} });
+  const jobs = createJobs({ db, machines, onChange() {}, tellOrchestrator: async (job, message) => manager.tell(job, message) });
   const makeManager = () => createOrchestrator({ db, machines, jobs, onChange() {} });
   const manager = makeManager();
   async function approve(n, { body = '', repo = 'a/b', pick = null, undo = false } = {}) {
@@ -74,17 +75,17 @@ test('a failed wake and an approval during delivery both survive until the next 
   const { supervisor, manager, machines, messages, approve } = fixture(t);
   supervisor.status = 'completed';
   await approve(1);
-  const send = machines.send;
-  machines.send = () => { throw new Error('offline'); };
+  const send = machines.queue;
+  machines.queue = () => { throw new Error('offline'); };
   t.mock.method(console, 'warn', () => {});
   await manager.supervise();
   assert.ok(manager.active().last_tick < manager.active().last_added);
-  machines.send = async (...args) => {
+  machines.queue = async (...args) => {
     send(...args);
     await approve(2);
   };
   await manager.supervise();
-  machines.send = send;
+  machines.queue = send;
   await manager.supervise();
   await manager.supervise();
   assert.equal(messages.length, 2);
@@ -408,4 +409,93 @@ test('retry missing worker details without repeatedly waking the supervisor', as
   machines.read = async () => ({ thread, text: 'TRIAGE: DONE' });
   await manager.monitor();
   assert.equal(jobs.all()[0].worker_status, 'verify outcome');
+});
+
+test('the approval timer and periodic checks preserve a question across restart', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const { manager, supervisor, approve, jobs, messages, makeManager } = fixture(t);
+  supervisor.status = 'waiting';
+  await approve(1, { undo: true });
+  let pass;
+  scheduleApproval(() => pass = manager.supervise());
+  t.mock.timers.tick(UNDO_MS + 100);
+  await pass;
+  assert.equal(jobs.all()[0].run_id, 1);
+  const restarted = makeManager();
+  t.mock.timers.tick(21 * 60_000);
+  await restarted.supervise();
+  assert.match(restarted.active().note, /asked a question/);
+  assert.equal(messages.length, 0);
+  assert.ok(restarted.active().last_added > restarted.active().last_tick);
+  supervisor.status = 'completed';
+  await restarted.supervise();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.equal(restarted.active().note, null);
+});
+
+test('a question after the final read leaves the wake queued as a separate turn', async t => {
+  const { manager, supervisor, approve, machines } = fixture(t);
+  supervisor.status = 'completed';
+  await approve(1);
+  const calls = [];
+  machines.queue = createMachines({ localId: 'pc', mcp: {
+    async call(name, args) {
+      supervisor.pendingRequestCount = 1;
+      calls.push({ name, ...args });
+      return { delivery: 'queued' };
+    },
+  } }).queue;
+  await manager.supervise();
+  await manager.supervise();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { name: 't3_thread_send', threadId: 'neon', mode: 'queue', message: calls[0].message });
+  assert.match(calls[0].message, /1 not started/);
+});
+
+test('owner replies and withdrawals target their own jobs while Neon has a different question', async t => {
+  const { manager, jobs, supervisor, messages, approve, db } = fixture(t);
+  await approve(1);
+  await approve(2);
+  supervisor.pendingRequestCount = 1;
+  await manager.command({ action: 'ask', job: 1, text: 'Which colour?' });
+  await manager.command({ action: 'ask', job: 2, text: 'Which day?' });
+  await jobs.act(1, 'send', 'Green');
+  assert.match(messages[0], /job 1 \(a\/b#1\).*Which colour\?.*Green/s);
+  assert.equal(jobs.all()[0].state, 'needs_you');
+  assert.equal(db.prepare('SELECT job_id FROM answers').get().job_id, 1);
+  await jobs.act(2, 'cancel');
+  assert.match(messages[1], /withdrew job 2 \(a\/b#2\)/);
+  await assert.rejects(jobs.act(2, 'send', 'Friday'), /not waiting/);
+  assert.equal(messages.length, 2);
+  assert.equal(supervisor.pendingRequestCount, 1);
+});
+
+test('a stale run cannot receive a reply and a withdrawal during delivery stays cancelled', async t => {
+  const { manager, jobs, machines, approve, db } = fixture(t);
+  await approve(1);
+  await manager.command({ action: 'ask', job: 1, text: 'Which colour?' });
+  jobs.set(1, { run_id: 2 });
+  await assert.rejects(jobs.act(1, 'send', 'Green'), /no active supervisor/);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM answers').get().n, 0);
+  jobs.set(1, { run_id: 1 });
+  machines.queue = async () => jobs.set(1, { state: 'cancelled' });
+  await jobs.act(1, 'send', 'Green');
+  assert.equal(jobs.all()[0].state, 'cancelled');
+});
+
+test('a withdrawal while disconnected retries on the same run after restart', async t => {
+  const { machines, jobs, messages, approve, makeManager } = fixture(t);
+  await approve(1);
+  const queue = machines.queue;
+  machines.queue = async () => { throw new Error('disconnected'); };
+  t.mock.method(console, 'warn', () => {});
+  await jobs.act(1, 'cancel');
+  assert.equal(jobs.all()[0].state, 'cancelled');
+  machines.queue = queue;
+  const restarted = makeManager();
+  await restarted.supervise();
+  await restarted.supervise();
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /withdrew job 1/);
 });
