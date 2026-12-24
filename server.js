@@ -11,6 +11,7 @@ import { createOrchestrator } from './lib/orchestrator.js';
 import { createNotifier } from './lib/notify.js';
 import { createGrok } from './lib/grok.js';
 import { createMcp } from './lib/mcp.js';
+import { routableAccounts } from './lib/routing.js';
 import { run } from './lib/run.js';
 import { sendResponse, sendStatic } from './lib/http.js';
 import * as gh from './lib/github.js';
@@ -73,7 +74,7 @@ function state() {
     return { ...j, title, url };
   });
   const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
-  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db),
+  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
     machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 

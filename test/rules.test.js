@@ -63,6 +63,23 @@ test('quota about to be lost is used first, and a batch is shared out', async ()
   assert.equal((await route(two, 8)).ranked[0].account, 'ending');
   assert.equal((await route(two, 8, 0, { ending: 9 })).ranked[0].account, 'fresh');
 });
+test('the account order comes first, but only among what the guide allows', async () => {
+  const first = (driver, label) => ({ driver, label, until: null });
+  const accs = [acc('a', 'claudeAgent', ['claude-opus-5-6'], { weeklyUsedPct: 5 }), acc('b', 'claudeAgent', ['claude-opus-5-6', 'claude-haiku-5-5'], { weeklyUsedPct: 90 }), acc('g', 'antigravity', ['gemini-4-helium']), acc('x', 'codex', ['gpt-6.3-astra'], { limitReached: true })];
+  const top = async (...priority) => (await route(accs, 8, 0, {}, priority)).ranked.map((r) => r.account);
+  assert.deepEqual(await top(), ['a', 'b']);
+  assert.deepEqual(await top(first('claudeAgent', 'b')), ['b', 'a']);
+  assert.deepEqual(await top(first('codex', 'x'), first('antigravity', 'g'), first('claudeAgent', 'b')), ['b', 'a']); // spent, and too weak
+  assert.deepEqual(await top(first('codex', 'b')), ['a', 'b']); // the same name with another provider
+});
+test('the account order is validated and ends when it says', () => {
+  const db = openDb(':memory:');
+  const p = (label, until = null) => ({ driver: 'claudeAgent', label, until });
+  const set = (accountPriority) => { setSettings(db, { accountPriority }); return getSettings(db).accountPriority.map((x) => x.label); };
+  assert.deepEqual(set([p('kept'), p('over', new Date(Date.now() - 1000).toISOString()), p('soon', new Date(Date.now() + 60_000).toISOString())]), ['kept', 'soon']);
+  for (const bad of ['x', [null], [p('')], [p('a', 'whenever')], [p('a'), p('a')]]) assert.throws(() => set(bad), /order/);
+  assert.deepEqual(set([]), []);
+});
 
 test('limits older than fifteen minutes count as unknown', () => {
   const t = Date.parse('2026-12-23T12:00:00Z');
