@@ -144,7 +144,7 @@ test('sign-in, a forgotten session, a remote launch and an ended sign-in', async
   await mcp.finish(new URLSearchParams({ code: 'x', state: url.searchParams.get('state') }));
   assert.equal(createMcp({ file }).connected(), true);
 
-  const machines = createMachines({ mcp, onChange() {} });
+  const machines = createMachines({ localId: 'pc', mcp, onChange() {} });
   const go = () => machines.start({ env: 'far', project: { projectId: 'p1' }, jobId: 7, title: 'T', prompt: 'P', base: 'main', branch: 'issue-1', pick: { selection: { instanceId: 'c', model: 'm' } } });
   assert.equal((await go()).link, 'https://app.t3.codes/threads/far/mcp%3At%201');
   assert.deepEqual(seen[0], { name: 't3_thread_launch', arguments: { environmentId: 'far', projectId: 'p1', title: 'T', message: 'P', modelSelection: { instanceId: 'c', model: 'm' }, runtimeMode: 'full-access',

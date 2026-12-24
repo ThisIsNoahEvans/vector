@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextState } from '../lib/jobs.js';
 import { readMarker, workerPrompt } from '../lib/prompt.js';
-import { allowed, pickable, route } from '../lib/routing.js';
+import { allowed, pickable, route, SKILL } from '../lib/routing.js';
 import { run } from '../lib/run.js';
 import { fromCache, onPaceToRunOut } from '../lib/usage.js';
 import { openDb, setSettings, getSettings } from '../lib/db.js';
@@ -54,7 +54,7 @@ test('models the owner has ruled out are never suggested or offered', async () =
   assert.deepEqual(pickable(accs).map((a) => a.models.map((x) => x.id)), [['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol'], ['claude-opus-5-6', 'claude-sonnet-5-6'], ['grok-4.7']]);
   for (const c of [1, 4, 6, 9]) for (const r of (await route(accs, c)).ranked) assert.ok(['gpt-6.3-astra', 'gpt-6.2-sol', 'claude-opus-5-6', 'claude-sonnet-5-6'].includes(r.model), r.model);
   // score.py applies the same rules without the app's own filter.
-  const raw = JSON.parse(await run('python3', [`${process.env.HOME}/.agents/skills/model-routing-guide/score.py`, '--allow-weaker', '--escalate'], { input: JSON.stringify({ complexity: 1, accounts: accs.slice(0, 2).map((a) => ({ ...a, models: a.models.map((x) => ({ id: x.id, efforts: x.effort.values })) })) }) }));
+  const raw = JSON.parse(await run('python3', [`${SKILL}/score.py`, '--allow-weaker', '--escalate'], { input: JSON.stringify({ complexity: 1, accounts: accs.slice(0, 2).map((a) => ({ ...a, models: a.models.map((x) => ({ id: x.id, efforts: x.effort.values })) })) }) }));
   assert.deepEqual(raw.ranked.map((r) => r.model).sort(), ['claude-opus-5-6', 'claude-sonnet-5-6', 'gpt-6.2-sol', 'gpt-6.3-astra']);
 });
 test('quota about to be lost is used first, and a batch is shared out', async () => {

@@ -1,0 +1,28 @@
+{
+  "checked": "2026-12-23",
+  "never": ["*carbon*", "*orchestrator*", "opencode/*", "*qwen*", "*haiku*", "gpt-6.2-astra*", "gpt-6.1-terra*", "gpt-6.1-luna*", "gpt-6.1-astra*"],
+  "oldest": {"claude-*": [5, 6], "gpt-*": [6, 1]},
+  "families": [
+    {"name": "Claude Opus", "driver": "claudeAgent", "match": ["claude-opus-*"], "tier": 1, "quality": 100, "cost": 2.0, "highFrom": 9},
+    {"name": "Claude Sonnet", "driver": "claudeAgent", "match": ["claude-sonnet-*"], "tier": 2, "quality": 93, "cost": 1.0, "highFrom": 6},
+    {"name": "Claude Fable", "driver": "claudeAgent", "match": ["claude-fable-*"], "tier": 1, "quality": 100, "cost": 4.0, "highFrom": 1, "escalationOnly": true},
+    {"name": "Gemini Neon", "driver": "antigravity", "match": ["gemini-*neon"], "tier": 1, "quality": 93, "cost": 1.5, "highFrom": 6},
+    {"name": "Gemini Helium/Hydrogen", "driver": "antigravity", "match": ["gemini-*helium", "gemini-*hydrogen"], "tier": 3, "quality": 84, "cost": 0.75, "highFrom": 5},
+    {"name": "GPT Astra", "driver": "codex", "match": ["gpt-*-astra"], "tier": 1, "quality": 94, "cost": 4.0, "highFrom": 9},
+    {"name": "GPT Sol", "driver": "codex", "match": ["gpt-*-sol"], "tier": 2, "quality": 87, "cost": 1.0, "highFrom": 6},
+    {"name": "GPT Terra", "driver": "codex", "match": ["gpt-*-terra"], "tier": 3, "quality": 78, "cost": 0.5, "highFrom": 5},
+    {"name": "GPT Luna", "driver": "codex", "match": ["gpt-*-luna"], "tier": 4, "quality": 60, "cost": 0.1, "highFrom": 6}
+  ],
+  "resets": [
+    {"name": "Claude holiday full reset", "driver": "claudeAgent", "expires": "2026-12-25T07:59:00Z",
+     "source": "https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion"}
+  ],
+  "promotions": [
+    {"name": "Claude holiday 2x", "driver": "claudeAgent", "models": "claude-*", "multiplier": 2,
+     "starts": "2026-12-21T19:00:00Z", "ends": "2027-01-04T00:00:00Z",
+     "source": "https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion"},
+    {"name": "GPT-6.3 Astra 3x included usage", "driver": "codex", "models": "gpt-6.3-astra", "multiplier": 3,
+     "starts": "2026-12-11T00:00:00Z", "ends": null, "recheckAfter": "2027-01-06T00:00:00Z",
+     "source": "https://learn.chatgpt.com/docs/pricing (18-150 messages against 6-50 for GPT-6.2 Astra at the same token price)"}
+  ]
+}
