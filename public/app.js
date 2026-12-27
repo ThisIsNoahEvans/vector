@@ -384,7 +384,7 @@ function drawList() {
   const kids = keys.flatMap((k) => {
     const list = groups.get(k).sort((a, b) => rank(a) - rank(b) || (a.repo + a.number).localeCompare(b.repo + b.number));
     order.push(...list.map((i) => i.id));
-    return [groupHead(k, list), ...list.map(item)];
+    return [groupHead(`${F.group}:${k}`, headFace(labels[F.group](k), list.length), list.map((i) => i.id)), ...list.map((i) => item(i.id, rowFace(i)))];
   });
   if (!kids.length) kids.push(h('p', { class: 'empty' }, !S.issues.length ? 'Reading your issues from GitHub.' : inView(view).length ? 'No issues match these filters.' : view === 'later' ? 'Nothing put off. Issues you mark Later wait here.' : 'Every open issue has a decision. New ones appear here within ten minutes.'));
   place(box, kids);
@@ -396,7 +396,8 @@ function drawList() {
 }
 
 /* Rows and group headings are kept between draws, so focus, a half-made click and the scroll position survive a poll.
-   Their handlers hold ids, never an issue, because every refresh brings new issue objects. */
+   Everything one shows of its issues comes from its face, worked out afresh on each draw. A row is given its id and its
+   face, never an issue, so it cannot show a value that is not compared, or act on an issue from before a refresh. */
 const rowOf = new Map();
 const headOf = new Map();
 
@@ -419,53 +420,64 @@ function place(box, kids) {
   box.scrollTop = top;
 }
 
-function groupHead(k, list) {
-  const id = `${F.group}:${k}`;
-  let head = headOf.get(id);
+/** All that a group heading shows. */
+const headFace = (name, count) => ({ label: `Select all in ${name}`, name: name ?? '', count: String(count) });
+/** All that a row shows of its issue. */
+const rowFace = (i) => ({
+  label: `Select ${i.title}`,
+  title: i.title.replace(/^\[[^\]]+\]\s*/, ''),
+  where: `${repoName(i.repo)} #${i.number}`,
+  sorted: i.ai && { type: TYPE[i.ai.type], high: i.ai.severity === 'high', say: SAY[i.ai.suggestion], sayClass: `say say-${i.ai.suggestion}` },
+});
+/** Whether part, a kept row or heading, still shows an older face. Remembers the new one. */
+function outdated(part, face) {
+  const shown = JSON.stringify(face);
+  if (part.shown === shown) return false;
+  part.shown = shown;
+  return true;
+}
+
+function groupHead(key, face, ids) {
+  let head = headOf.get(key);
   if (!head) {
-    head = { ids: [], box: h('input', { type: 'checkbox', onchange: (e) => { for (const x of head.ids) e.target.checked ? picked.add(x) : picked.delete(x); drawList(); drawDetail(); } }), name: h('span'), num: h('span', { class: 'num' }) };
-    head.el = h('div', { class: 'group' }, head.box, head.name, head.num);
-    headOf.set(id, head);
+    head = { box: h('input', { type: 'checkbox', onchange: (e) => { for (const id of head.ids) e.target.checked ? picked.add(id) : picked.delete(id); drawList(); drawDetail(); } }), name: document.createTextNode(''), count: h('span', { class: 'num' }) };
+    head.el = h('div', { class: 'group' }, head.box, head.name, head.count);
+    headOf.set(key, head);
   }
-  head.ids = list.map((i) => i.id);
-  const on = head.ids.filter((x) => picked.has(x)).length;
-  head.box.checked = on === list.length;
-  head.box.indeterminate = on > 0 && on < list.length;
-  const name = labels[F.group](k);
-  if (head.name.textContent !== name) { head.name.textContent = name; head.box.setAttribute('aria-label', `Select all in ${name}`); }
-  if (head.num.textContent !== String(list.length)) head.num.textContent = String(list.length);
+  head.ids = ids;
+  if (outdated(head, face)) {
+    head.box.setAttribute('aria-label', face.label);
+    head.name.data = face.name;
+    head.count.textContent = face.count;
+  }
+  const on = ids.filter((id) => picked.has(id)).length;
+  head.box.checked = on === ids.length;
+  head.box.indeterminate = on > 0 && on < ids.length;
   return head.el;
 }
 
-/** Everything a row shows of its issue. A row is refilled only when this changes. */
-const rowText = (i) => JSON.stringify([i.title, i.repo, i.number, i.ai && [i.ai.type, i.ai.severity === 'high', i.ai.suggestion]]);
-
-function item(i) {
-  const { id } = i;
+function item(id, face) {
   let row = rowOf.get(id);
   if (!row) {
-    row = { text: null, current: false, pending: false,
-      box: h('input', { type: 'checkbox', onchange: (e) => { e.target.checked ? picked.add(id) : picked.delete(id); drawList(); drawDetail(); } }),
+    row = { box: h('input', { type: 'checkbox', onchange: (e) => { e.target.checked ? picked.add(id) : picked.delete(id); drawList(); drawDetail(); } }),
       button: h('button', { type: 'button', onclick: () => open(id) }) };
     row.el = h('div', { class: 'item', 'data-id': id }, row.box, row.button);
     rowOf.set(id, row);
   }
-  const text = rowText(i);
-  if (row.text !== text) {
-    row.text = text;
-    row.box.setAttribute('aria-label', `Select ${i.title}`);
-    fill(row.button, h('b', {}, i.title.replace(/^\[[^\]]+\]\s*/, '')),
-      h('small', {}, h('span', {}, `${repoName(i.repo)} #${i.number}`), i.ai && h('span', {}, TYPE[i.ai.type]), i.ai?.severity === 'high' && h('span', { class: 'warn' }, 'High'), i.ai && h('span', { class: `say say-${i.ai.suggestion}` }, SAY[i.ai.suggestion])));
+  if (outdated(row, face)) {
+    const { label, title, where, sorted } = face;
+    row.box.setAttribute('aria-label', label);
+    fill(row.button, h('b', {}, title),
+      h('small', {}, h('span', {}, where), sorted && [h('span', {}, sorted.type), sorted.high && h('span', { class: 'warn' }, 'High'), h('span', { class: sorted.sayClass }, sorted.say)]));
   }
+  // Read back from the page, so there is no second record of these to fall out of step.
   const pending = pendingIds.has(id);
-  if (row.pending !== pending) row.el.classList.toggle('is-pending', row.pending = pending);
+  if (row.el.classList.contains('is-pending') !== pending) row.el.classList.toggle('is-pending', pending);
   const isCurrent = id === current;
-  if (row.current !== isCurrent) {
-    row.current = isCurrent;
+  if (row.el.hasAttribute('aria-current') !== isCurrent) {
     if (isCurrent) row.el.setAttribute('aria-current', 'true'); else row.el.removeAttribute('aria-current');
   }
-  const on = picked.has(id);
-  if (row.box.checked !== on) row.box.checked = on;
+  if (row.box.checked !== picked.has(id)) row.box.checked = picked.has(id);
   return row.el;
 }
 

@@ -40,8 +40,9 @@ class El {
 }
 const doc = { activeElement: null };
 const sandbox = { document: doc };
-vm.runInNewContext(`${slice('function place(box, kids)', '\nfunction groupHead')}\n${slice('const rowText =', '\nfunction item')}\nObject.assign(this, { place, rowText });`, sandbox);
-const { place, rowText } = sandbox;
+vm.runInNewContext(`${slice('function place(box, kids)', '\n/** All that a group heading')}\n${slice('const TYPE =', '\nconst CAN')}\n${slice('const SAY =', '\nconst SEVERITY')}\n${slice('const repoName =', '\nconst facet')}\n${slice('const headFace =', '\nfunction groupHead')}\nObject.assign(this, { place, headFace, rowFace, outdated });`, sandbox);
+const { place, headFace, rowFace, outdated } = sandbox;
+const plain = (v) => JSON.parse(JSON.stringify(v));
 
 const names = (box) => box.children.map((el) => el.name).join('');
 function setup(text) {
@@ -87,10 +88,25 @@ test('focus outside the list is left alone', () => {
   assert.equal(doc.activeElement, search);
 });
 
-test('a row is refilled for every change it shows, and for nothing else', () => {
-  const issue = { title: 't', repo: 'a/app', number: 1, updatedAt: 'x', ai: { type: 'bug', severity: 'low', suggestion: 'do', summary: 's' } };
-  const same = [{ updatedAt: 'y' }, { later: true }, { ai: { ...issue.ai, severity: 'medium', summary: 'z' } }];
-  const differ = [{ title: 'u' }, { repo: 'b/app' }, { number: 2 }, { ai: null }, { ai: { ...issue.ai, type: 'security' } }, { ai: { ...issue.ai, severity: 'high' } }, { ai: { ...issue.ai, suggestion: 'skip' } }];
-  for (const change of same) assert.equal(rowText({ ...issue, ...change }), rowText(issue), JSON.stringify(change));
-  for (const change of differ) assert.notEqual(rowText({ ...issue, ...change }), rowText(issue), JSON.stringify(change));
+const ISSUE = { id: 'a/app#1', title: '[Bug] Broken', repo: 'a/app', number: 1, ai: { type: 'bug', severity: 'high', suggestion: 'do', summary: 's' } };
+
+test('a face holds everything a row or heading shows', () => {
+  assert.deepEqual(plain(rowFace(ISSUE)), { label: 'Select [Bug] Broken', title: 'Broken', where: 'app #1', sorted: { type: 'Bug', high: true, say: 'Do', sayClass: 'say say-do' } });
+  assert.deepEqual(plain(rowFace({ ...ISSUE, ai: null })), { label: 'Select [Bug] Broken', title: 'Broken', where: 'app #1', sorted: null });
+  assert.deepEqual(plain(headFace('Agent can finish it', 3)), { label: 'Select all in Agent can finish it', name: 'Agent can finish it', count: '3' });
+});
+
+test('a row is out of date for every change it shows, and for nothing else', () => {
+  const row = {};
+  assert.equal(outdated(row, rowFace(ISSUE)), true, 'a new row is always filled');
+  for (const change of [{}, { updatedAt: 'y' }, { later: true }, { ai: { ...ISSUE.ai, summary: 'z' } }]) assert.equal(outdated(row, rowFace({ ...ISSUE, ...change })), false, JSON.stringify(change));
+  for (const change of [{ title: 'u' }, { title: '[Task] Broken' }, { repo: 'a/site' }, { number: 2 }, { ai: null }, { ai: { ...ISSUE.ai, type: 'security' } }, { ai: { ...ISSUE.ai, severity: 'low' } }, { ai: { ...ISSUE.ai, suggestion: 'skip' } }]) {
+    assert.equal(outdated(row, rowFace({ ...ISSUE, ...change })), true, JSON.stringify(change));
+    assert.equal(outdated(row, rowFace(ISSUE)), true, 'and again when it changes back');
+  }
+});
+
+test('rows and headings are drawn from their face alone', () => {
+  // Their only way to an issue would be S, or an argument other than the id and the face.
+  for (const [from, to] of [['function groupHead(key, face, ids) {', '\nfunction item('], ['function item(id, face) {', '\nfunction open(']]) assert.doesNotMatch(slice(from, to), /\bS\b|issue|labels|rowFace|headFace/);
 });
