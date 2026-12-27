@@ -25,11 +25,21 @@ Triage reserves places in order and sends up to four launch requests concurrentl
 
 Use **Connect to T3** in Settings even for local supervision. Triage queues supervisor messages as new turns so they cannot answer a question in the thread. Answer native T3 questions in T3. Replies from Triage and Grok refer to a specific job and question. If the connection lapses, reconnect to resume pending wakes and retry any failed reply.
 
+On a slow link, the page keeps loading while data is still arriving. It gives up when nothing arrives for 15 seconds (20 for an original issue), or after two minutes in total. Decisions and other writes keep one fixed limit.
+
 Approval notices accumulate in the run. Neon can read changes while busy and gets a single summary when free. The service checks worker status every minute and wakes Neon periodically even without a change. A closed GitHub issue with a running worker stays under supervision until Neon verifies the outcome and records it with `bin/triage done JOB`.
 
 The Agents view shows when a worker is on a different machine from the one Triage suggested at launch, for example after Neon recovers a failed launch elsewhere. Neon can give an optional reason with `bin/triage started JOB THREAD ENV --why "reason"`. Jobs launched before this was recorded show no comparison.
 
 New runs use automatic launches. A run already active during the upgrade retains its old launcher. Before switching it over, have Neon stop launching and register all outstanding starts. Resolve any uncertain launches and then run `bin/triage handover THREAD_ID` with the active supervisor's thread ID. Check `bin/triage list` for `"launcher": "triage"`. Neon still handles explicit `joinThread` additions and recovery.
+
+## When something hangs
+
+A command that passes its time limit is asked to stop but still waited for, so nothing is repeated while the first attempt may still be running. Commands that certainly change nothing pass `readOnly: true` to `run`. They are stopped at the limit along with anything they started. Leave the flag out if in doubt. `test/hang.test.js` lists the commands that use it.
+
+Routine thread checks on this PC get 30 seconds. The monitor reads four threads at a time on each machine. Running out of that time changes nothing. The next check gets the full time, and only that one can report a thread as out of reach. After that the full time is tried again about every five minutes. A thread that answers slowly keeps the full time until it is faster.
+
+A linked machine that did not answer last time holds up a refresh for two seconds at most. Its reply is still awaited in the background, and it gets no new work until that arrives. One-thread launches, the worker monitor and Recalculate wait for the reply before acting on a machine being out of reach.
 
 ## Grok bot
 
@@ -77,7 +87,7 @@ HOSTS is a comma-separated list of bind addresses. Keep 127.0.0.1 for the superv
 
 The ten-minute sync asks GitHub for a light list without issue text, then downloads only the issues that changed. Each repository is read in full after a restart, after a failed read and about once a day (`openIssues` in `lib/github.js`).
 
-State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
+State is in `data/triage.sqlite`. The page's list is read from its `issue_list` index, which holds each issue without its body and comments, so listing stays quick as issues grow. An open page is then sent only what changed since the rev it holds (`lib/changes.js`), or everything if the server cannot be sure what that page has, such as after a restart. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
 
 ## Neon’s worker board
 
