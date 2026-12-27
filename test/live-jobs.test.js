@@ -181,3 +181,17 @@ test('scheduling and supervision never read finished jobs outside the run', asyn
   await f.jobs.supervise();
   assert.equal(old, 0);
 });
+
+test('approvals join a run together or not at all, and a failure is retried on the next pass', async (t) => {
+  const f = setup(t, [host('pc')]);
+  for (let i = 0; i < 5; i++) f.add({ run: null });
+  f.db.exec("CREATE TRIGGER fail BEFORE UPDATE OF run_id ON jobs WHEN NEW.id = 3 BEGIN SELECT RAISE(ABORT, 'disk trouble'); END");
+  await assert.rejects(f.manager.assign(), /disk trouble/);
+  assert.equal(f.db.isTransaction, false);
+  assert.equal(f.jobs.ofRun(1).length, 0);
+  assert.equal(f.manager.active().last_added, 0);
+  f.db.exec('DROP TRIGGER fail');
+  await f.manager.assign();
+  assert.equal(f.jobs.ofRun(1).length, 5);
+  assert.ok(f.manager.active().last_added > 0);
+});
