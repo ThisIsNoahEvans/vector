@@ -142,7 +142,7 @@ const api = {
     if (b.reason === 'duplicate' && !Number.isInteger(b.duplicateOf)) throw new Error('Which issue is it a duplicate of?');
     const body = [b.reason === 'duplicate' ? `Duplicate of #${b.duplicateOf}` : '', why].filter(Boolean).join('\n\n');
     return each(b.ids, async (r) => {
-      if (jobs.all().some((j) => j.issue_id === r.id && ['starting', 'running', 'waiting'].includes(j.state))) throw new Error('An agent is working on this');
+      if (jobs.live().some((j) => j.issue_id === r.id && ['starting', 'running', 'waiting'].includes(j.state))) throw new Error('An agent is working on this');
       if (body) await gh.comment(r.repo, r.number, body);
       await gh.closeIssue(r.repo, r.number, b.reason);
       db.prepare('UPDATE issues SET open = 0 WHERE id = ?').run(r.id);
