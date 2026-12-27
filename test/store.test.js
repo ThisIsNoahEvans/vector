@@ -26,7 +26,7 @@ function random(seed) {
 
 test('storing only what differs leaves the same rows, in the same order, as writing them all', () => {
   const TEXT = ['', 'plain', 'é 🎉 \u2028', 'half \ud83c', 'nul \u0000 "quoted" \\', "it's 100%"];
-  const REPOS = ['a/b', 'A/b', 'a/b2', 'c/d'];
+  const REPOS = ['a/b', 'A/b', 'a/b2', 'a/b-c', 'a/b.c']; // names that sort next to each other
   for (let seed = 1; seed <= 60; seed++) {
     const { chance, below } = random(seed * 7919);
     const before = openDb(':memory:');
@@ -79,6 +79,17 @@ test('nothing is written when nothing changed, and only the changed rows otherwi
   assert.equal(writes(list), 0);
   assert.equal(writes(list.map((i) => (i.number === 3 ? { ...i, labels: ['bug'] } : i))), 1);
   assert.equal(writes(list.slice(1)), 2); // one closed, and the label gone again
+  db.close();
+});
+
+test("one repo's issues are found by the primary key, not by reading the whole table", async () => {
+  const db = openDb(':memory:');
+  const used = [];
+  const { store, sort } = make({ exec: (sql) => db.exec(sql), prepare: (sql) => { if (sql.includes("'$'")) used.push(sql); return db.prepare(sql); } }, { classify: async () => new Map() });
+  store('a/b', [issue(1)]);
+  await sort();
+  assert.equal(new Set(used).size, 3);
+  for (const sql of used) assert.match(db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()[0].detail, /^SEARCH issues USING .*INDEX sqlite_autoindex_issues_1 \(id>\? AND id<\?\)/);
   db.close();
 });
 
