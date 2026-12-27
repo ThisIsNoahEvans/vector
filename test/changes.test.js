@@ -24,7 +24,7 @@ function tab(call, cached = null) {
   const box = { call, saved: cached && JSON.stringify(cached), draws: 0, navigator: { onLine: true }, DOMException };
   Object.assign(box, { store: { set: (_, v) => { box.saved = JSON.stringify(v); } }, draw: () => { box.draws++; }, drawFrame() {}, drawDetail() {}, $: () => null });
   vm.runInNewContext(`let S = null, base = null, stale = false, conn, failCount = 0, lastError, view = 'decide', current = null;
-    ${cut('const liveJob =', '\n')}
+    ${app.includes('/* Lookups over S') ? cut('/* Lookups over S', 'const labels') : cut('const liveJob =', '\n')}
     ${cut('function applyLocalDecision', 'const BATCH_LIMIT')}
     ${cut('/** The state that a reply', 'let pollTimer')}
     if (saved) { S = base = JSON.parse(saved); stale = true; }
