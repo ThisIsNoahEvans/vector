@@ -81,7 +81,7 @@ HOSTS is a comma-separated list of bind addresses. Keep 127.0.0.1 for the superv
 
 `PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors need no key, so the proxy must do its own sign-in: anyone it lets through can approve issues. `/mcp` and `/hooks/answer` always need the Grok key.
 
-State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
+State is in `data/triage.sqlite`. The page's list is read from its `issue_list` index, which holds each issue without its body and comments, so listing stays quick as issues grow. An open page is then sent only what changed since the rev it holds (`lib/changes.js`), or everything if the server cannot be sure what that page has, such as after a restart. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
 
 ## Neon’s worker board
 
