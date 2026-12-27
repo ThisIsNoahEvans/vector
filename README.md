@@ -33,6 +33,14 @@ The Agents view shows when a worker is on a different machine from the one Triag
 
 New runs use automatic launches. A run already active during the upgrade retains its old launcher. Before switching it over, have Neon stop launching and register all outstanding starts. Resolve any uncertain launches and then run `bin/triage handover THREAD_ID` with the active supervisor's thread ID. Check `bin/triage list` for `"launcher": "triage"`. Neon still handles explicit `joinThread` additions and recovery.
 
+## When something hangs
+
+A command that passes its time limit is asked to stop but still waited for, so nothing is repeated while the first attempt may still be running. Commands that certainly change nothing pass `readOnly: true` to `run`. They are stopped at the limit along with anything they started. Leave the flag out if in doubt. `test/hang.test.js` lists the commands that use it.
+
+Routine thread checks on this PC get 30 seconds. The monitor reads four threads at a time on each machine. Running out of that time changes nothing. The next check gets the full time, and only that one can report a thread as out of reach. After that the full time is tried again about every five minutes. A thread that answers slowly keeps the full time until it is faster.
+
+A linked machine that did not answer last time holds up a refresh for two seconds at most. Its reply is still awaited in the background, and it gets no new work until that arrives. One-thread launches, the worker monitor and Recalculate wait for the reply before acting on a machine being out of reach.
+
 ## Grok bot
 
 When configured, questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.
@@ -77,7 +85,7 @@ HOSTS is a comma-separated list of bind addresses. Keep 127.0.0.1 for the superv
 
 `PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors need no key, so the proxy must do its own sign-in: anyone it lets through can approve issues. `/mcp` and `/hooks/answer` always need the Grok key.
 
-State is in `data/triage.sqlite`. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
+State is in `data/triage.sqlite`. The page's list is read from its `issue_list` index, which holds each issue without its body and comments, so listing stays quick as issues grow. An open page is then sent only what changed since the rev it holds (`lib/changes.js`), or everything if the server cannot be sure what that page has, such as after a restart. `NO_BACKGROUND=1` with another `DATA_DIR` and `PORT` runs a copy that never syncs or starts threads.
 
 ## Neon’s worker board
 
