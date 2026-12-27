@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, getSettings, setSettings } from './lib/db.js';
+import { openDb, listWork, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, scheduleApproval } from './lib/jobs.js';
 import { createMachines } from './lib/machines.js';
@@ -14,6 +14,7 @@ import { createMcp } from './lib/mcp.js';
 import { routableAccounts } from './lib/routing.js';
 import { run } from './lib/run.js';
 import { sendResponse, sendStatic } from './lib/http.js';
+import { createChanges } from './lib/changes.js';
 import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,7 @@ const SYNC_EVERY = 10 * 60_000;
 const db = openDb(join(DATA, 'triage.sqlite'));
 let rev = Date.now();
 const onChange = () => { rev += 1; };
+const changes = createChanges();
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
@@ -79,18 +81,23 @@ const row = (id) => {
 };
 
 function state() {
-  const issues = db.prepare('SELECT * FROM issues WHERE open = 1').all().map((r) => {
-    const { body, comments, ...d } = JSON.parse(r.data);
-    return { id: r.id, repo: r.repo, later: Boolean(r.later), ...d, ai: r.ai && JSON.parse(r.ai), aiError: r.ai_error };
-  });
-  const list = jobs.all().map((j) => {
-    const r = db.prepare('SELECT data FROM issues WHERE id = ?').get(j.issue_id);
-    const { title, url } = JSON.parse(r.data);
-    return { ...j, title, url };
-  });
+  const { issues, jobs: list } = listWork(db, jobs.all());
   const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
   return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
-    machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
+    machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id, list) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
+}
+
+/**
+ * A tab names the rev it has. One that also names its epoch can be sent only what changed since; a tab from before
+ * that existed gets everything. So does any tab whose rev is unknown here, such as after a restart.
+ */
+function stateFor(q) {
+  const from = q.has('rev') ? Number(q.get('rev')) : NaN;
+  const knows = q.get('epoch') === changes.epoch;
+  if (from === rev && (knows || !q.has('epoch'))) return { rev, unchanged: true };
+  // Reading the state once per rev is enough for every tab that follows changes. Other requests always read it again.
+  if (!knows || changes.held() !== rev) rev = changes.update(state(), rev);
+  return Buffer.from((knows && changes.since(from)) || changes.full());
 }
 
 /** Run one action over many issues and report each failure instead of stopping at the first. */
@@ -113,7 +120,7 @@ const text = (v, max = 20_000) => {
 };
 
 const api = {
-  'GET /api/state': (_, q) => (Number(q.get('rev')) === rev ? { rev, unchanged: true } : state()),
+  'GET /api/state': (_, q) => stateFor(q),
   'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
   'GET /api/plan': (_, q) => jobs.plan(row(q.get('id')).id, q.get('env') || undefined),
   'POST /api/plan': async (b) => {
@@ -135,7 +142,7 @@ const api = {
     if (b.reason === 'duplicate' && !Number.isInteger(b.duplicateOf)) throw new Error('Which issue is it a duplicate of?');
     const body = [b.reason === 'duplicate' ? `Duplicate of #${b.duplicateOf}` : '', why].filter(Boolean).join('\n\n');
     return each(b.ids, async (r) => {
-      if (jobs.all().some((j) => j.issue_id === r.id && ['starting', 'running', 'waiting'].includes(j.state))) throw new Error('An agent is working on this');
+      if (jobs.live().some((j) => j.issue_id === r.id && ['starting', 'running', 'waiting'].includes(j.state))) throw new Error('An agent is working on this');
       if (body) await gh.comment(r.repo, r.number, body);
       await gh.closeIssue(r.repo, r.number, b.reason);
       db.prepare('UPDATE issues SET open = 0 WHERE id = ?').run(r.id);

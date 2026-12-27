@@ -39,7 +39,8 @@ const store = {
   },
 };
 
-let S = null;
+let base = null; // the last state from the server, never edited, so changes can be applied to it
+let S = null; // what is shown: base, or a copy of it with a decision the server has not confirmed yet
 let stale = false;
 let conn = navigator.onLine ? 'connecting' : 'offline';
 let failCount = 0;
@@ -497,11 +498,13 @@ const step = (n) => { const at = order.indexOf(current); const next = order[at <
 function applyLocalDecision(path, ids, body) {
   if (!S) return;
   const set = new Set(ids);
+  // Copies, because S and its records may be the server's own state.
   if (path === '/api/later') {
-    for (const i of S.issues) if (set.has(i.id)) i.later = Boolean(body.later);
+    S = { ...S, issues: S.issues.map((i) => (set.has(i.id) ? { ...i, later: Boolean(body.later) } : i)) };
   } else if (path === '/api/close') {
-    S.issues = S.issues.filter((i) => !set.has(i.id));
+    S = { ...S, issues: S.issues.filter((i) => !set.has(i.id)) };
   } else if (path === '/api/approve') {
+    S = { ...S, jobs: [...S.jobs] };
     for (const id of ids) {
       const i = S.issues.find((x) => x.id === id);
       if (i && !liveJob(id)) {
@@ -1176,18 +1179,45 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- state sync & polling ---------- */
+/** The state that a reply of changes makes from the exact state it was worked out against. Neither is edited. */
+function applyChanges(old, d) {
+  if (d.epoch !== old.epoch || d.from !== old.rev) throw new Error('Changes to another state');
+  const next = { ...old, ...d.set, rev: d.rev };
+  for (const [name, { size, gone, at, put }] of Object.entries(d.lists)) {
+    const out = new Set([...gone, ...put.map((r) => r.id)]);
+    const list = old[name].filter((r) => !out.has(r.id));
+    put.forEach((r, n) => list.splice(at[n], 0, r)); // in order, so each lands in its final place
+    if (list.length !== size) throw new Error('Changes to another state');
+    next[name] = list;
+  }
+  return next;
+}
+
+/** The server's state, or null if it is still `from`. */
+async function readState(from, force, opts) {
+  // A state without an epoch came from an older server, which only compares revs.
+  const query = from?.epoch ? `?rev=${from.rev}&epoch=${from.epoch}` : from && !stale && !force ? `?rev=${from.rev}` : '';
+  const d = await call(`/api/state${query}`, null, opts);
+  if (d.unchanged) return null;
+  if (d.from === undefined) return d;
+  try { return applyChanges(from, d); } catch { return call('/api/state', null, opts); }
+}
+
 async function refresh(force = false, quiet = false) {
-  const next = await call(`/api/state${S && !stale && !force ? `?rev=${S.rev}` : ''}`, null, { quiet });
+  const from = base;
+  const shown = S;
+  const next = await readState(from, force, { quiet });
   conn = 'online';
   failCount = 0;
   lastError = '';
-  const wasStale = stale;
   stale = false;
-  if (next.unchanged) return drawFrame();
+  // An answer overtaken by a newer one is dropped. A decision the server had already heard of and does not show goes too.
+  const late = next && base !== from && next.epoch && next.epoch === base.epoch && next.rev < base.rev;
+  if (late || (!next && (S === base || base !== from || S !== shown))) return drawFrame();
   const hadState = Boolean(S);
   const before = S?.issues.find((i) => i.id === current)?.ai;
-  S = next;
-  store.set('state_cache', next);
+  if (next) { base = next; store.set('state_cache', next); }
+  S = base;
   draw(!hadState);
   // Redraw the open issue only when its sorting first arrives, so typed text is never lost.
   if (current && view !== 'jobs' && !before && S.issues.find((i) => i.id === current)?.ai && !$('#note')?.value) drawDetail();
@@ -1243,7 +1273,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && na
 /* ---------- boot ---------- */
 const cachedState = store.get('state_cache', null);
 if (cachedState && Array.isArray(cachedState.issues) && Array.isArray(cachedState.jobs) && cachedState.status && cachedState.settings && Array.isArray(cachedState.machines) && cachedState.t3) {
-  S = cachedState;
+  S = base = cachedState;
   stale = true;
   draw(true);
 } else {
