@@ -81,11 +81,34 @@ function updateNetBar() {
 
 const isAbort = (e) => e?.name === 'AbortError' && !e.timedOut;
 
+// A GET fails when nothing arrives for its time limit, so a slow link that is still delivering can finish.
+// This caps the whole request, for a server that only ever trickles.
+const GET_CAP = 120_000;
+
+/** Like res.json(), but calls onBytes each time part of the body arrives. */
+async function readJson(res, onBytes) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return JSON.parse(text + decoder.decode());
+    onBytes();
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 async function call(path, body, opts = {}) {
   const { timeout = body ? 30_000 : 15_000, signal, quiet = false } = opts;
   const ac = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeout);
+  const expire = () => { timedOut = true; ac.abort(); };
+  const started = performance.now();
+  let timer = setTimeout(expire, timeout);
+  const onBytes = () => {
+    clearTimeout(timer);
+    if (!ac.signal.aborted) timer = setTimeout(expire, Math.min(timeout, started + GET_CAP - performance.now()));
+  };
   const onAbort = () => ac.abort();
   if (signal) {
     if (signal.aborted) { clearTimeout(timer); const err = new DOMException('Aborted', 'AbortError'); throw err; }
@@ -98,8 +121,11 @@ async function call(path, body, opts = {}) {
       : { signal: ac.signal };
     const res = await fetch(path, init);
     if (res.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+    // Writes, and browsers that cannot stream a body, keep one limit for the whole request.
+    const streams = !body && typeof res.body?.getReader === 'function';
+    if (streams) onBytes();
     let data;
-    try { data = await res.json(); } catch {
+    try { data = streams ? await readJson(res, onBytes) : await res.json(); } catch {
       throw new Error(res.ok ? 'Invalid response from server' : `Server returned ${res.status}`);
     }
     if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
