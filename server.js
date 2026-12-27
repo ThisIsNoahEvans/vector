@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, getSettings, setSettings } from './lib/db.js';
+import { openDb, listWork, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, scheduleApproval } from './lib/jobs.js';
 import { createMachines } from './lib/machines.js';
@@ -79,18 +79,10 @@ const row = (id) => {
 };
 
 function state() {
-  const issues = db.prepare('SELECT * FROM issues WHERE open = 1').all().map((r) => {
-    const { body, comments, ...d } = JSON.parse(r.data);
-    return { id: r.id, repo: r.repo, later: Boolean(r.later), ...d, ai: r.ai && JSON.parse(r.ai), aiError: r.ai_error };
-  });
-  const list = jobs.all().map((j) => {
-    const r = db.prepare('SELECT data FROM issues WHERE id = ?').get(j.issue_id);
-    const { title, url } = JSON.parse(r.data);
-    return { ...j, title, url };
-  });
+  const { issues, jobs: list } = listWork(db, jobs.all());
   const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
   return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
-    machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
+    machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id, list) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
 /** Run one action over many issues and report each failure instead of stopping at the first. */
