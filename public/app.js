@@ -31,7 +31,12 @@ const JOB_GROUPS = [['needs_you', 'Needs you'], ['running', 'Working'], ['waitin
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  set(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch {
+      // A snapshot that no longer fits must not leave an older one to be shown first on every later visit.
+      if (k === 'state_cache') try { localStorage.removeItem(k); } catch {}
+    }
+  },
 };
 
 let base = null; // the last state from the server, never edited, so changes can be applied to it
@@ -148,12 +153,37 @@ async function withBusy(btn, busyText, fn, extras = []) {
 
 const repoName = (r) => r.split('/')[1];
 const facet = { can: (i) => i.ai?.achievable ?? 'unsorted', type: (i) => i.ai?.type ?? 'unsorted', repo: (i) => i.repo, say: (i) => i.ai?.suggestion ?? 'unsorted' };
+
+/* Lookups over S, built on first use. A new array or a new length rebuilds them, and so does every draw().
+   Code that changes S.jobs or S.issues in place must therefore call draw() before anything reads them again. */
+let liveJobs = null;
+let repoNames = null;
+const forgetLookups = () => { liveJobs = repoNames = null; };
+const builtFrom = (lookup, list) => lookup !== null && lookup.list === list && lookup.length === list.length;
+/** The first unfinished job of an issue. */
+function liveJob(id) {
+  if (!builtFrom(liveJobs, S.jobs)) {
+    const map = new Map();
+    for (const j of S.jobs) if (j.state !== 'done' && j.state !== 'cancelled' && !map.has(j.issue_id)) map.set(j.issue_id, j);
+    liveJobs = { list: S.jobs, length: S.jobs.length, map };
+  }
+  return liveJobs.map.get(id);
+}
+/** A project's short name, or its full name when another owner has a project called the same. */
+function repoLabel(repo) {
+  if (!builtFrom(repoNames, S.issues)) {
+    const map = new Map();
+    for (const r of new Set(S.issues.map((i) => i.repo))) map.set(repoName(r), [...(map.get(repoName(r)) ?? []), r]);
+    repoNames = { list: S.issues, length: S.issues.length, map };
+  }
+  return repoNames.map.get(repoName(repo))?.some((r) => r !== repo) ? repo : repoName(repo);
+}
+
 const labels = {
   can: (k) => CAN[k], type: (k) => TYPE[k] ?? 'Not sorted yet', say: (k) => SAY[k] ?? 'Not sorted yet',
-  repo: (k) => (S.issues.some((i) => i.repo !== k && repoName(i.repo) === repoName(k)) ? k : repoName(k)),
+  repo: repoLabel,
 };
 const orders = { can: Object.keys(CAN), type: [...Object.keys(TYPE), 'unsorted'], say: [...Object.keys(SAY), 'unsorted'] };
-const liveJob = (id) => S.jobs.find((j) => j.issue_id === id && !['done', 'cancelled'].includes(j.state));
 
 function inView(which) {
   return S.issues.filter((i) => !liveJob(i.id) && i.later === (which === 'later'));
@@ -293,6 +323,7 @@ function go(id) {
 }
 
 function draw(fresh) {
+  forgetLookups();
   drawFrame();
   if (!S) return;
   const main = $('#main');
