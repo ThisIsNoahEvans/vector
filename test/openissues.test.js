@@ -55,6 +55,7 @@ const EDITS = {
   comment: say,
   editComment: (i) => { const c = i.said.at(-1); if (c) { c.body += ' edited'; c.lastEditedAt = tick(); } },
   deleteComment: (i) => { i.said.pop(); },
+  deleteOldComment: (i) => { if (i.said.length > 4) i.said.shift(); },
   replaceComment: (i) => { if (i.said.pop()) say(i); },
   link,
   issueLink: (i) => { i.links.push({ __typename: 'CrossReferencedEvent', source: { __typename: 'Issue' } }); },
@@ -113,7 +114,8 @@ for (const [what, edit] of Object.entries({ ...EDITS, ...REPO_EDITS })) {
     const name = `edits/${what}`;
     const repo = addRepo(gh, name, 60);
     const i = repo.all[30];
-    say(i); link(i); repo.all[3].state = 'CLOSED';
+    for (let k = 0; k < 6; k++) say(i);
+    link(i); repo.all[3].state = 'CLOSED';
     const s = service([name]);
     assert.deepEqual(await s.sync(), []);
     const before = s.stored();
@@ -250,7 +252,7 @@ test('a stale copy in the second step is read again next time', async () => {
   assert.deepEqual(s.stored(), await wholeRead(gh, [name]));
 });
 
-test('a renamed or replaced repository is read in full', async () => {
+test('a renamed repository is read in full once', async () => {
   const name = 'move/old';
   const repo = addRepo(gh, name, 60);
   const s = service([name]);
@@ -260,13 +262,33 @@ test('a renamed or replaced repository is read in full', async () => {
   for (const i of repo.all) i.url = i.url.replace('old', 'new');
   await s.sync();
   assert.deepEqual(s.stored().filter((r) => r.id.startsWith('move/new')), await wholeRead(gh, ['move/new']));
+  // The sync now knows the repository by both names and reads it twice at once. Neither read should be a full one.
+  const seen = queries();
+  await s.sync();
+  assert.equal(seen.length, 2);
+  assert.equal(seen.some(isFull), false);
+});
 
-  // Another repository takes the name, with the same issue numbers.
-  const other = addRepo(gh, 'move/new', 60);
-  gh.repos.set('move/old', other); // The project still has the old name, which GitHub redirects.
+test('another repository that takes over a name is not mixed up with the old one', async () => {
+  const name = 'taken/repo';
+  const repo = addRepo(gh, name, 60);
+  const s = service([name]);
+  await s.sync();
+  const other = addRepo(gh, name, 60);
   other.all.forEach((i, k) => { i.updatedAt = i.createdAt = repo.all[k].createdAt; i.body = 'Other'; });
   await s.sync();
-  assert.deepEqual(s.stored().filter((r) => r.id.startsWith('move/new')), await wholeRead(gh, ['move/new']));
+  assert.deepEqual(s.stored(), await wholeRead(gh, [name]));
+});
+
+test('an issue that closes between the two steps is not stored as open', async () => {
+  const name = 'closing/repo';
+  const repo = addRepo(gh, name, 60);
+  const s = service([name]);
+  await s.sync();
+  EDITS.body(repo.all[9]);
+  gh.before = (q) => { if (byNumber(q)) repo.all[9].state = 'CLOSED'; };
+  assert.deepEqual(await s.sync(), []);
+  assert.deepEqual(s.stored(), await wholeRead(gh, [name]));
 });
 
 test('an unchanged sync downloads little, and a mostly changed one goes back to the full query', async () => {
