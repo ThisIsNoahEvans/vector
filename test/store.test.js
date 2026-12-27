@@ -92,3 +92,34 @@ test('a failure while storing leaves everything as it was', () => {
   assert.deepEqual(rows(), was);
   db.close();
 });
+
+test('each batch sees the titles as they are when it starts, without reading every issue again', async () => {
+  const db = openDb(':memory:');
+  const reads = [];
+  const watched = { exec: (sql) => db.exec(sql), prepare: (sql) => { if (/SELECT number, data/.test(sql)) reads.push(sql); return db.prepare(sql); } };
+  const list = Array.from({ length: 120 }, (_, i) => issue(i + 1));
+  const now = () => db.prepare("SELECT data, number FROM issues WHERE repo = 'a/b' AND open = 1").all().map((r) => `#${r.number} ${JSON.parse(r.data).title}`);
+  const steps = [
+    () => {},
+    () => db.exec("UPDATE issues SET open = 0 WHERE id = 'a/b#100'"), // closed by the owner
+    () => sync.store('a/b', list.map((i) => (i.number === 5 ? { ...i, title: 'Renamed' } : i)).slice(1)),
+    () => db.exec("UPDATE issues SET open = 0 WHERE id = 'a/b#101'"),
+    () => db.exec("UPDATE issues SET open = 1 WHERE id = 'a/b#1'"), // reopened after the titles were read
+    () => sync.store('a/b', [...list, issue(121)]),
+  ];
+  let batches = 0;
+  const wrong = [];
+  const sync = make(watched, { classify: async (repo, issues, titles) => {
+    const want = repo === 'a/b' ? now() : ['#1 Issue 1'];
+    if (JSON.stringify(titles) !== JSON.stringify(want)) wrong.push(batches);
+    steps[batches++]?.();
+    return new Map(issues.map((i) => [i.number, { summary: 'x' }]));
+  } });
+  sync.store('a/b', list); sync.store('c/d', [issue(1)]);
+  await sync.sort();
+  assert.deepEqual(wrong, [], 'batches given titles that were out of date');
+  assert.ok(batches >= 15);
+  assert.ok(reads.length <= 6, `${reads.length} full reads for ${batches} batches`);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM issues WHERE open = 1 AND (ai IS NULL OR ai_error IS NOT NULL)').get().n, 0);
+  db.close();
+});
