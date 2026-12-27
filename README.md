@@ -33,7 +33,7 @@ New runs use automatic launches. A run already active during the upgrade retains
 
 ## When something hangs
 
-A command that only reads is stopped at its time limit, along with anything it started. Commands that change something (starting a thread, sending a message, `git fetch`, GitHub writes) are asked to stop but always waited for, so nothing is repeated while the first attempt may still be running. Pass `mutates: true` to `run` for any new command of that kind.
+A command that passes its time limit is asked to stop but still waited for, so nothing is repeated while the first attempt may still be running. Commands that certainly change nothing pass `readOnly: true` to `run`. They are stopped at the limit along with anything they started. Leave the flag out if in doubt. `test/hang.test.js` lists the commands that use it.
 
 Routine thread checks on this PC get 30 seconds. The monitor reads four threads at a time on each machine. Running out of that time changes nothing. The next check gets the full time, and only that one can report a thread as out of reach. After that the full time is tried again about every five minutes. A thread that answers slowly keeps the full time until it is faster. A linked machine that did not answer last time holds up a refresh for two seconds at most. It gets no new work until it replies. Launches, the worker monitor and Recalculate still wait for its answer.
 
