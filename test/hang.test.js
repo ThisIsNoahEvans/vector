@@ -36,28 +36,40 @@ test('a command that changes something is still waited for after its timeout', a
   assert.ok(existsSync(file), 'reported a timeout while the work was still going on');
 });
 
-const hangs = () => new DOMException('timeout', 'TimeoutError');
-const offline = (over) => createMachines({ localId: 'pc', onChange() {}, mcp: { connected: () => true, ...over } });
-
 test('a thread that is slow but answers is never reported as out of reach', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1e12 });
-  let needs = 25_000;
-  const limits = [];
-  const machines = offline({ call: async (name, args, ms = 30_000) => { limits.push(ms); if (ms < needs) throw hangs(); return { thread: { status: 'running' }, items: [] }; } });
-  const quick = () => machines.read('far', 'x', { quick: true });
-  await assert.rejects(quick(), (e) => e.inconclusive);
-  assert.equal((await quick()).thread.status, 'running');
-  await assert.rejects(quick(), (e) => e.inconclusive); // slow again: still no verdict
-  await quick();
-  needs = Infinity;
-  await assert.rejects(quick(), (e) => e.inconclusive);
-  await assert.rejects(quick(), (e) => !e.inconclusive); // the full time ran out
-  await assert.rejects(quick(), (e) => e.inconclusive);
+  // This t3 answers once the file "answer" exists.
+  writeFileSync(join(dir, 't3'), `#!/bin/sh\necho x >> ${dir}/asked\nwhile [ ! -e ${dir}/answer ]; do sleep 0.02; done\necho '{"thread":{"status":"running"},"messages":[]}'\n`); chmodSync(join(dir, 't3'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = dir + delimiter + path; t.after(() => { process.env.PATH = path; });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1e12 });
+  const machines = createMachines({ localId: 'pc', onChange() {}, mcp: { connected: () => false } });
+  let asked = 0;
+  // One read: the thread answers after some seconds, or never. Returns what came back and when.
+  const read = async (answers, opts = { quick: true }) => {
+    rmSync(join(dir, 'answer'), { force: true });
+    let result;
+    const done = machines.read('pc', 'x', opts).then((r) => { result = r.thread.status; }, (e) => { result = e.inconclusive ? 'inconclusive' : 'failed'; });
+    asked++;
+    await until(() => existsSync(join(dir, 'asked')) && readFileSync(join(dir, 'asked'), 'utf8').length === asked * 2);
+    for (let s = 0; ; s += 5) {
+      if (s === answers) { writeFileSync(join(dir, 'answer'), ''); await done; }
+      await new Promise(setImmediate);
+      if (result) return `${result} ${s}`;
+      assert.ok(s < 100);
+      t.mock.timers.tick(5000);
+    }
+  };
+  assert.equal(await read(20), 'running 20');
+  assert.equal(await read(40), 'inconclusive 30');
+  assert.equal(await read(40), 'running 40');
+  assert.equal(await read(40), 'running 40'); // still slow, so nothing is thrown away
+  assert.equal(await read(5), 'running 5');
+  assert.equal(await read(null), 'inconclusive 30'); // back to the quick limit
+  assert.equal(await read(null), 'failed 60');
+  assert.equal(await read(null), 'inconclusive 30');
   t.mock.timers.tick(5 * 60_000);
-  await assert.rejects(quick(), (e) => !e.inconclusive);
-  assert.deepEqual(limits, [15, 30, 15, 30, 15, 30, 15, 30].map((s) => s * 1000));
-  await assert.rejects(machines.read('far', 'x'), (e) => !e.inconclusive); // launches always use the full time
-  assert.equal(limits.at(-1), 30_000);
+  assert.equal(await read(null), 'failed 60');
+  assert.equal(await read(null, {}), 'failed 60'); // launches always use the full time
 });
 
 function withJobs(machines, n, runId) {
