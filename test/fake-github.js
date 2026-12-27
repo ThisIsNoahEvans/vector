@@ -23,13 +23,15 @@ export function fakeGitHub() {
       gh.calls++; gh.points += Math.max(1, Math.round(connections(ast) / 100));
       let body = '';
       if (how !== 'drop') {
-        const root = { repository: ({ owner, name }) => repos.get(`${owner}/${name}`.toLowerCase()) ?? null };
+        const node = ({ id }) => [...repos.values()].find((r) => r.id === id) ?? null;
+        const root = { node, repository: ({ owner, name }) => repos.get(`${owner}/${name}`.toLowerCase()) ?? null };
         const data = pick(root, ast, vars);
         if (how === 'null') for (const k of Object.keys(data.repository)) if (/^i\d+$/.test(k)) data.repository[k] = null;
-        body = JSON.stringify({ data });
+        const lost = 'node' in data && !data.node;
+        body = JSON.stringify(lost ? { data, errors: [{ type: 'NOT_FOUND', path: ['node'] }] } : { data });
         if (how === 'cut') body = body.slice(0, body.length / 2);
         gh.bytes += Buffer.byteLength(body);
-        code = how === 'errors' ? 1 : 0;
+        code = how === 'errors' || lost ? 1 : 0;
       }
       child.stdout.push(body);
     }
