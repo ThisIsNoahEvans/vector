@@ -37,6 +37,8 @@ A command that passes its time limit is asked to stop but still waited for, so n
 
 Routine thread checks on this PC get 30 seconds. The monitor reads four threads at a time on each machine. Running out of that time changes nothing. The next check gets the full time, and only that one can report a thread as out of reach. After that the full time is tried again about every five minutes. A thread that answers slowly keeps the full time until it is faster.
 
+A linked machine that did not answer last time holds up a refresh for two seconds at most. Its reply is still awaited in the background, and it gets no new work until that arrives. One-thread launches, the worker monitor and Recalculate wait for the reply before acting on a machine being out of reach.
+
 ## Grok bot
 
 When configured, questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.
