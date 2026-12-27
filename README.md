@@ -25,6 +25,8 @@ Triage reserves places in order and sends up to four launch requests concurrentl
 
 Use **Connect to T3** in Settings even for local supervision. Triage queues supervisor messages as new turns so they cannot answer a question in the thread. Answer native T3 questions in T3. Replies from Triage and Grok refer to a specific job and question. If the connection lapses, reconnect to resume pending wakes and retry any failed reply.
 
+On a slow link, the page keeps loading while data is still arriving. It gives up when nothing arrives for 15 seconds (20 for an original issue), or after two minutes in total. Decisions and other writes keep one fixed limit.
+
 Approval notices accumulate in the run. Neon can read changes while busy and gets a single summary when free. The service checks worker status every minute and wakes Neon periodically even without a change. A closed GitHub issue with a running worker stays under supervision until Neon verifies the outcome and records it with `bin/triage done JOB`.
 
 The Agents view shows when a worker is on a different machine from the one Triage suggested at launch, for example after Neon recovers a failed launch elsewhere. Neon can give an optional reason with `bin/triage started JOB THREAD ENV --why "reason"`. Jobs launched before this was recorded show no comparison.
