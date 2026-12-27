@@ -31,6 +31,12 @@ The Agents view shows when a worker is on a different machine from the one Triag
 
 New runs use automatic launches. A run already active during the upgrade retains its old launcher. Before switching it over, have Neon stop launching and register all outstanding starts. Resolve any uncertain launches and then run `bin/triage handover THREAD_ID` with the active supervisor's thread ID. Check `bin/triage list` for `"launcher": "triage"`. Neon still handles explicit `joinThread` additions and recovery.
 
+## When something hangs
+
+A command that only reads is stopped at its time limit, along with anything it started. Commands that change something (starting a thread, sending a message, `git fetch`, GitHub writes) are asked to stop but always waited for, so nothing is repeated while the first attempt may still be running. Pass `mutates: true` to `run` for any new command of that kind.
+
+Routine thread checks get 15 seconds, four at a time on each machine. Running out of that time changes nothing. The next check gets the full time, and only that one can report a thread as out of reach. After that the full time is tried again about every five minutes. A linked machine that did not answer last time holds up a refresh for two seconds at most. It gets no new work until it replies. Launches, the worker monitor and Recalculate still wait for its answer.
+
 ## Grok bot
 
 When configured, questions and the final rundown are posted to `GROK_WEBHOOK`, with the token from `~/.devbotbearer`. Anything that fails to send is retried.
