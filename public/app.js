@@ -31,10 +31,16 @@ const JOB_GROUPS = [['needs_you', 'Needs you'], ['running', 'Working'], ['waitin
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  set(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch {
+      // A snapshot that no longer fits must not leave an older one to be shown first on every later visit.
+      if (k === 'state_cache') try { localStorage.removeItem(k); } catch {}
+    }
+  },
 };
 
-let S = null;
+let base = null; // the last state from the server, never edited, so changes can be applied to it
+let S = null; // what is shown: base, or a copy of it with a decision the server has not confirmed yet
 let stale = false;
 let conn = navigator.onLine ? 'connecting' : 'offline';
 let failCount = 0;
@@ -147,12 +153,37 @@ async function withBusy(btn, busyText, fn, extras = []) {
 
 const repoName = (r) => r.split('/')[1];
 const facet = { can: (i) => i.ai?.achievable ?? 'unsorted', type: (i) => i.ai?.type ?? 'unsorted', repo: (i) => i.repo, say: (i) => i.ai?.suggestion ?? 'unsorted' };
+
+/* Lookups over S, built on first use. A new array or a new length rebuilds them, and so does every draw().
+   Code that changes S.jobs or S.issues in place must therefore call draw() before anything reads them again. */
+let liveJobs = null;
+let repoNames = null;
+const forgetLookups = () => { liveJobs = repoNames = null; };
+const builtFrom = (lookup, list) => lookup !== null && lookup.list === list && lookup.length === list.length;
+/** The first unfinished job of an issue. */
+function liveJob(id) {
+  if (!builtFrom(liveJobs, S.jobs)) {
+    const map = new Map();
+    for (const j of S.jobs) if (j.state !== 'done' && j.state !== 'cancelled' && !map.has(j.issue_id)) map.set(j.issue_id, j);
+    liveJobs = { list: S.jobs, length: S.jobs.length, map };
+  }
+  return liveJobs.map.get(id);
+}
+/** A project's short name, or its full name when another owner has a project called the same. */
+function repoLabel(repo) {
+  if (!builtFrom(repoNames, S.issues)) {
+    const map = new Map();
+    for (const r of new Set(S.issues.map((i) => i.repo))) map.set(repoName(r), [...(map.get(repoName(r)) ?? []), r]);
+    repoNames = { list: S.issues, length: S.issues.length, map };
+  }
+  return repoNames.map.get(repoName(repo))?.some((r) => r !== repo) ? repo : repoName(repo);
+}
+
 const labels = {
   can: (k) => CAN[k], type: (k) => TYPE[k] ?? 'Not sorted yet', say: (k) => SAY[k] ?? 'Not sorted yet',
-  repo: (k) => (S.issues.some((i) => i.repo !== k && repoName(i.repo) === repoName(k)) ? k : repoName(k)),
+  repo: repoLabel,
 };
 const orders = { can: Object.keys(CAN), type: [...Object.keys(TYPE), 'unsorted'], say: [...Object.keys(SAY), 'unsorted'] };
-const liveJob = (id) => S.jobs.find((j) => j.issue_id === id && !['done', 'cancelled'].includes(j.state));
 
 function inView(which) {
   return S.issues.filter((i) => !liveJob(i.id) && i.later === (which === 'later'));
@@ -292,6 +323,7 @@ function go(id) {
 }
 
 function draw(fresh) {
+  forgetLookups();
   drawFrame();
   if (!S) return;
   const main = $('#main');
@@ -341,36 +373,120 @@ function drawFilters() {
 function drawList() {
   const box = $('.list');
   if (!box) return;
-  const top = box.scrollTop;
   const rows = inView(view).filter((i) => passes(i));
   const key = facet[F.group];
   const groups = Map.groupBy(rows, key);
   const keys = [...groups.keys()].sort(orders[F.group] ? (a, b) => orders[F.group].indexOf(a) - orders[F.group].indexOf(b) : (a, b) => labels.repo(a).localeCompare(labels.repo(b)));
   order = [];
-  for (const id of picked) if (!rows.some((r) => r.id === id)) picked.delete(id);
+  if (picked.size) {
+    const shown = new Set(rows.map((i) => i.id));
+    for (const id of picked) if (!shown.has(id)) picked.delete(id);
+  }
   const kids = keys.flatMap((k) => {
     const list = groups.get(k).sort((a, b) => rank(a) - rank(b) || (a.repo + a.number).localeCompare(b.repo + b.number));
     order.push(...list.map((i) => i.id));
-    const on = list.filter((i) => picked.has(i.id)).length;
-    return [h('div', { class: 'group' }, h('input', { type: 'checkbox', checked: on === list.length, indeterminate: on > 0 && on < list.length, 'aria-label': `Select all in ${labels[F.group](k)}`,
-      onchange: (e) => { for (const i of list) e.target.checked ? picked.add(i.id) : picked.delete(i.id); drawList(); drawDetail(); } }), labels[F.group](k), h('span', { class: 'num' }, String(list.length))),
-    ...list.map(item)];
+    return [groupHead(`${F.group}:${k}`, headFace(labels[F.group](k), list.length), list.map((i) => i.id)), ...list.map((i) => item(i.id, rowFace(i)))];
   });
   if (!kids.length) kids.push(h('p', { class: 'empty' }, !S.issues.length ? 'Reading your issues from GitHub.' : inView(view).length ? 'No issues match these filters.' : view === 'later' ? 'Nothing put off. Issues you mark Later wait here.' : 'Every open issue has a decision. New ones appear here within ten minutes.'));
-  box.replaceChildren(...kids);
+  place(box, kids);
+  // Rows of issues that have gone. Fewer than this can wait: a returning issue takes its old row, brought up to date.
+  if (rowOf.size > S.issues.length) {
+    const known = new Set(S.issues.map((i) => i.id));
+    for (const id of rowOf.keys()) if (!known.has(id)) rowOf.delete(id);
+  }
+}
+
+/* Rows and group headings are kept between draws, so focus, a half-made click and the scroll position survive a poll.
+   Everything one shows of its issues comes from its face, worked out afresh on each draw. A row is given its id and its
+   face, never an issue, so it cannot show a value that is not compared, or act on an issue from before a refresh. */
+const rowOf = new Map();
+const headOf = new Map();
+
+/** Make kids the children of box, without touching any that are already in the right order. */
+function place(box, kids) {
+  const was = box.children;
+  if (was.length === kids.length && kids.every((el, n) => el === was[n])) return;
+  const top = box.scrollTop;
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  const keep = new Set(kids);
+  for (const el of [...was]) if (!keep.has(el)) el.remove();
+  let at = box.firstElementChild;
+  for (const el of kids) {
+    if (at && el !== at && el === at.nextElementSibling) { at.remove(); at = el; } // it belongs further down, and is put back there
+    if (el === at) at = at.nextElementSibling;
+    else box.insertBefore(el, at);
+  }
+  // Moving an element drops its focus.
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
   box.scrollTop = top;
 }
 
-function item(i) {
-  return h('div', { class: `item${pendingIds.has(i.id) ? ' is-pending' : ''}`, 'data-id': i.id, 'aria-current': i.id === current ? 'true' : null },
-    h('input', { type: 'checkbox', checked: picked.has(i.id), 'aria-label': `Select ${i.title}`, onchange: (e) => { e.target.checked ? picked.add(i.id) : picked.delete(i.id); drawList(); drawDetail(); } }),
-    h('button', { type: 'button', onclick: () => open(i.id) }, h('b', {}, i.title.replace(/^\[[^\]]+\]\s*/, '')),
-      h('small', {}, h('span', {}, `${repoName(i.repo)} #${i.number}`), i.ai && h('span', {}, TYPE[i.ai.type]), i.ai?.severity === 'high' && h('span', { class: 'warn' }, 'High'), i.ai && h('span', { class: `say say-${i.ai.suggestion}` }, SAY[i.ai.suggestion]))));
+/** All that a group heading shows. */
+const headFace = (name, count) => ({ label: `Select all in ${name}`, name: name ?? '', count: String(count) });
+/** All that a row shows of its issue. */
+const rowFace = (i) => ({
+  label: `Select ${i.title}`,
+  title: i.title.replace(/^\[[^\]]+\]\s*/, ''),
+  where: `${repoName(i.repo)} #${i.number}`,
+  sorted: i.ai && { type: TYPE[i.ai.type], high: i.ai.severity === 'high', say: SAY[i.ai.suggestion], sayClass: `say say-${i.ai.suggestion}` },
+});
+/** Whether part, a kept row or heading, still shows an older face. Remembers the new one. */
+function outdated(part, face) {
+  const shown = JSON.stringify(face);
+  if (part.shown === shown) return false;
+  part.shown = shown;
+  return true;
+}
+
+function groupHead(key, face, ids) {
+  let head = headOf.get(key);
+  if (!head) {
+    head = { box: h('input', { type: 'checkbox', onchange: (e) => { for (const id of head.ids) e.target.checked ? picked.add(id) : picked.delete(id); drawList(); drawDetail(); } }), name: document.createTextNode(''), count: h('span', { class: 'num' }) };
+    head.el = h('div', { class: 'group' }, head.box, head.name, head.count);
+    headOf.set(key, head);
+  }
+  head.ids = ids;
+  if (outdated(head, face)) {
+    head.box.setAttribute('aria-label', face.label);
+    head.name.data = face.name;
+    head.count.textContent = face.count;
+  }
+  const on = ids.filter((id) => picked.has(id)).length;
+  head.box.checked = on === ids.length;
+  head.box.indeterminate = on > 0 && on < ids.length;
+  return head.el;
+}
+
+function item(id, face) {
+  let row = rowOf.get(id);
+  if (!row) {
+    row = { box: h('input', { type: 'checkbox', onchange: (e) => { e.target.checked ? picked.add(id) : picked.delete(id); drawList(); drawDetail(); } }),
+      button: h('button', { type: 'button', onclick: () => open(id) }) };
+    row.el = h('div', { class: 'item', 'data-id': id }, row.box, row.button);
+    rowOf.set(id, row);
+  }
+  if (outdated(row, face)) {
+    const { label, title, where, sorted } = face;
+    row.box.setAttribute('aria-label', label);
+    fill(row.button, h('b', {}, title),
+      h('small', {}, h('span', {}, where), sorted && [h('span', {}, sorted.type), sorted.high && h('span', { class: 'warn' }, 'High'), h('span', { class: sorted.sayClass }, sorted.say)]));
+  }
+  // Read back from the page, so there is no second record of these to fall out of step.
+  const pending = pendingIds.has(id);
+  if (row.el.classList.contains('is-pending') !== pending) row.el.classList.toggle('is-pending', pending);
+  const isCurrent = id === current;
+  if (row.el.hasAttribute('aria-current') !== isCurrent) {
+    if (isCurrent) row.el.setAttribute('aria-current', 'true'); else row.el.removeAttribute('aria-current');
+  }
+  if (row.box.checked !== picked.has(id)) row.box.checked = picked.has(id);
+  return row.el;
 }
 
 function open(id) {
   current = id; picked.clear();
   drawList(); drawDetail();
+  // Focus stays on a row that was used, so take it along with J and K. Otherwise Enter would reopen the earlier issue.
+  if (document.activeElement?.closest('.list')) $('.item[aria-current] > button')?.focus({ preventScroll: true });
   $('.decide')?.classList.toggle('reading', Boolean(id));
   const detail = $('.detail');
   if (detail) detail.scrollTop = 0;
@@ -382,11 +498,13 @@ const step = (n) => { const at = order.indexOf(current); const next = order[at <
 function applyLocalDecision(path, ids, body) {
   if (!S) return;
   const set = new Set(ids);
+  // Copies, because S and its records may be the server's own state.
   if (path === '/api/later') {
-    for (const i of S.issues) if (set.has(i.id)) i.later = Boolean(body.later);
+    S = { ...S, issues: S.issues.map((i) => (set.has(i.id) ? { ...i, later: Boolean(body.later) } : i)) };
   } else if (path === '/api/close') {
-    S.issues = S.issues.filter((i) => !set.has(i.id));
+    S = { ...S, issues: S.issues.filter((i) => !set.has(i.id)) };
   } else if (path === '/api/approve') {
+    S = { ...S, jobs: [...S.jobs] };
     for (const id of ids) {
       const i = S.issues.find((x) => x.id === id);
       if (i && !liveJob(id)) {
@@ -1061,18 +1179,45 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- state sync & polling ---------- */
+/** The state that a reply of changes makes from the exact state it was worked out against. Neither is edited. */
+function applyChanges(old, d) {
+  if (d.epoch !== old.epoch || d.from !== old.rev) throw new Error('Changes to another state');
+  const next = { ...old, ...d.set, rev: d.rev };
+  for (const [name, { size, gone, at, put }] of Object.entries(d.lists)) {
+    const out = new Set([...gone, ...put.map((r) => r.id)]);
+    const list = old[name].filter((r) => !out.has(r.id));
+    put.forEach((r, n) => list.splice(at[n], 0, r)); // in order, so each lands in its final place
+    if (list.length !== size) throw new Error('Changes to another state');
+    next[name] = list;
+  }
+  return next;
+}
+
+/** The server's state, or null if it is still `from`. */
+async function readState(from, force, opts) {
+  // A state without an epoch came from an older server, which only compares revs.
+  const query = from?.epoch ? `?rev=${from.rev}&epoch=${from.epoch}` : from && !stale && !force ? `?rev=${from.rev}` : '';
+  const d = await call(`/api/state${query}`, null, opts);
+  if (d.unchanged) return null;
+  if (d.from === undefined) return d;
+  try { return applyChanges(from, d); } catch { return call('/api/state', null, opts); }
+}
+
 async function refresh(force = false, quiet = false) {
-  const next = await call(`/api/state${S && !stale && !force ? `?rev=${S.rev}` : ''}`, null, { quiet });
+  const from = base;
+  const shown = S;
+  const next = await readState(from, force, { quiet });
   conn = 'online';
   failCount = 0;
   lastError = '';
-  const wasStale = stale;
   stale = false;
-  if (next.unchanged) return drawFrame();
+  // An answer overtaken by a newer one is dropped. A decision the server had already heard of and does not show goes too.
+  const late = next && base !== from && next.epoch && next.epoch === base.epoch && next.rev < base.rev;
+  if (late || (!next && (S === base || base !== from || S !== shown))) return drawFrame();
   const hadState = Boolean(S);
   const before = S?.issues.find((i) => i.id === current)?.ai;
-  S = next;
-  store.set('state_cache', next);
+  if (next) { base = next; store.set('state_cache', next); }
+  S = base;
   draw(!hadState);
   // Redraw the open issue only when its sorting first arrives, so typed text is never lost.
   if (current && view !== 'jobs' && !before && S.issues.find((i) => i.id === current)?.ai && !$('#note')?.value) drawDetail();
@@ -1128,7 +1273,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && na
 /* ---------- boot ---------- */
 const cachedState = store.get('state_cache', null);
 if (cachedState && Array.isArray(cachedState.issues) && Array.isArray(cachedState.jobs) && cachedState.status && cachedState.settings && Array.isArray(cachedState.machines) && cachedState.t3) {
-  S = cachedState;
+  S = base = cachedState;
   stale = true;
   draw(true);
 } else {
