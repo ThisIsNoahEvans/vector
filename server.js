@@ -14,6 +14,7 @@ import { createMcp } from './lib/mcp.js';
 import { routableAccounts } from './lib/routing.js';
 import { run } from './lib/run.js';
 import { sendResponse, sendStatic } from './lib/http.js';
+import { createChanges } from './lib/changes.js';
 import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,7 @@ const SYNC_EVERY = 10 * 60_000;
 const db = openDb(join(DATA, 'triage.sqlite'));
 let rev = Date.now();
 const onChange = () => { rev += 1; };
+const changes = createChanges();
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
@@ -85,6 +87,19 @@ function state() {
     machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id, list) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
+/**
+ * A tab names the rev it has. One that also names its epoch can be sent only what changed since; a tab from before
+ * that existed gets everything. So does any tab whose rev is unknown here, such as after a restart.
+ */
+function stateFor(q) {
+  const from = q.has('rev') ? Number(q.get('rev')) : NaN;
+  const knows = q.get('epoch') === changes.epoch;
+  if (from === rev && (knows || !q.has('epoch'))) return { rev, unchanged: true };
+  // Reading the state once per rev is enough for every tab that follows changes. Other requests always read it again.
+  if (!knows || changes.held() !== rev) rev = changes.update(state(), rev);
+  return Buffer.from((knows && changes.since(from)) || changes.full());
+}
+
 /** Run one action over many issues and report each failure instead of stopping at the first. */
 async function each(ids, fn) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 200) throw new Error('Choose between 1 and 200 issues');
@@ -105,7 +120,7 @@ const text = (v, max = 20_000) => {
 };
 
 const api = {
-  'GET /api/state': (_, q) => (Number(q.get('rev')) === rev ? { rev, unchanged: true } : state()),
+  'GET /api/state': (_, q) => stateFor(q),
   'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
   'GET /api/plan': (_, q) => jobs.plan(row(q.get('id')).id, q.get('env') || undefined),
   'POST /api/plan': async (b) => {
