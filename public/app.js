@@ -372,36 +372,108 @@ function drawFilters() {
 function drawList() {
   const box = $('.list');
   if (!box) return;
-  const top = box.scrollTop;
   const rows = inView(view).filter((i) => passes(i));
   const key = facet[F.group];
   const groups = Map.groupBy(rows, key);
   const keys = [...groups.keys()].sort(orders[F.group] ? (a, b) => orders[F.group].indexOf(a) - orders[F.group].indexOf(b) : (a, b) => labels.repo(a).localeCompare(labels.repo(b)));
   order = [];
-  for (const id of picked) if (!rows.some((r) => r.id === id)) picked.delete(id);
+  if (picked.size) {
+    const shown = new Set(rows.map((i) => i.id));
+    for (const id of picked) if (!shown.has(id)) picked.delete(id);
+  }
   const kids = keys.flatMap((k) => {
     const list = groups.get(k).sort((a, b) => rank(a) - rank(b) || (a.repo + a.number).localeCompare(b.repo + b.number));
     order.push(...list.map((i) => i.id));
-    const on = list.filter((i) => picked.has(i.id)).length;
-    return [h('div', { class: 'group' }, h('input', { type: 'checkbox', checked: on === list.length, indeterminate: on > 0 && on < list.length, 'aria-label': `Select all in ${labels[F.group](k)}`,
-      onchange: (e) => { for (const i of list) e.target.checked ? picked.add(i.id) : picked.delete(i.id); drawList(); drawDetail(); } }), labels[F.group](k), h('span', { class: 'num' }, String(list.length))),
-    ...list.map(item)];
+    return [groupHead(k, list), ...list.map(item)];
   });
   if (!kids.length) kids.push(h('p', { class: 'empty' }, !S.issues.length ? 'Reading your issues from GitHub.' : inView(view).length ? 'No issues match these filters.' : view === 'later' ? 'Nothing put off. Issues you mark Later wait here.' : 'Every open issue has a decision. New ones appear here within ten minutes.'));
-  box.replaceChildren(...kids);
+  place(box, kids);
+  // Rows of issues that have gone. Fewer than this can wait: a returning issue takes its old row, brought up to date.
+  if (rowOf.size > S.issues.length) {
+    const known = new Set(S.issues.map((i) => i.id));
+    for (const id of rowOf.keys()) if (!known.has(id)) rowOf.delete(id);
+  }
+}
+
+/* Rows and group headings are kept between draws, so focus, a half-made click and the scroll position survive a poll.
+   Their handlers hold ids, never an issue, because every refresh brings new issue objects. */
+const rowOf = new Map();
+const headOf = new Map();
+
+/** Make kids the children of box, without touching any that are already in the right order. */
+function place(box, kids) {
+  const was = box.children;
+  if (was.length === kids.length && kids.every((el, n) => el === was[n])) return;
+  const top = box.scrollTop;
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  const keep = new Set(kids);
+  for (const el of [...was]) if (!keep.has(el)) el.remove();
+  let at = box.firstElementChild;
+  for (const el of kids) {
+    if (at && el !== at && el === at.nextElementSibling) { at.remove(); at = el; } // it belongs further down, and is put back there
+    if (el === at) at = at.nextElementSibling;
+    else box.insertBefore(el, at);
+  }
+  // Moving an element drops its focus.
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
   box.scrollTop = top;
 }
 
+function groupHead(k, list) {
+  const id = `${F.group}:${k}`;
+  let head = headOf.get(id);
+  if (!head) {
+    head = { ids: [], box: h('input', { type: 'checkbox', onchange: (e) => { for (const x of head.ids) e.target.checked ? picked.add(x) : picked.delete(x); drawList(); drawDetail(); } }), name: h('span'), num: h('span', { class: 'num' }) };
+    head.el = h('div', { class: 'group' }, head.box, head.name, head.num);
+    headOf.set(id, head);
+  }
+  head.ids = list.map((i) => i.id);
+  const on = head.ids.filter((x) => picked.has(x)).length;
+  head.box.checked = on === list.length;
+  head.box.indeterminate = on > 0 && on < list.length;
+  const name = labels[F.group](k);
+  if (head.name.textContent !== name) { head.name.textContent = name; head.box.setAttribute('aria-label', `Select all in ${name}`); }
+  if (head.num.textContent !== String(list.length)) head.num.textContent = String(list.length);
+  return head.el;
+}
+
+/** Everything a row shows of its issue. A row is refilled only when this changes. */
+const rowText = (i) => JSON.stringify([i.title, i.repo, i.number, i.ai && [i.ai.type, i.ai.severity === 'high', i.ai.suggestion]]);
+
 function item(i) {
-  return h('div', { class: `item${pendingIds.has(i.id) ? ' is-pending' : ''}`, 'data-id': i.id, 'aria-current': i.id === current ? 'true' : null },
-    h('input', { type: 'checkbox', checked: picked.has(i.id), 'aria-label': `Select ${i.title}`, onchange: (e) => { e.target.checked ? picked.add(i.id) : picked.delete(i.id); drawList(); drawDetail(); } }),
-    h('button', { type: 'button', onclick: () => open(i.id) }, h('b', {}, i.title.replace(/^\[[^\]]+\]\s*/, '')),
-      h('small', {}, h('span', {}, `${repoName(i.repo)} #${i.number}`), i.ai && h('span', {}, TYPE[i.ai.type]), i.ai?.severity === 'high' && h('span', { class: 'warn' }, 'High'), i.ai && h('span', { class: `say say-${i.ai.suggestion}` }, SAY[i.ai.suggestion]))));
+  const { id } = i;
+  let row = rowOf.get(id);
+  if (!row) {
+    row = { text: null, current: false, pending: false,
+      box: h('input', { type: 'checkbox', onchange: (e) => { e.target.checked ? picked.add(id) : picked.delete(id); drawList(); drawDetail(); } }),
+      button: h('button', { type: 'button', onclick: () => open(id) }) };
+    row.el = h('div', { class: 'item', 'data-id': id }, row.box, row.button);
+    rowOf.set(id, row);
+  }
+  const text = rowText(i);
+  if (row.text !== text) {
+    row.text = text;
+    row.box.setAttribute('aria-label', `Select ${i.title}`);
+    fill(row.button, h('b', {}, i.title.replace(/^\[[^\]]+\]\s*/, '')),
+      h('small', {}, h('span', {}, `${repoName(i.repo)} #${i.number}`), i.ai && h('span', {}, TYPE[i.ai.type]), i.ai?.severity === 'high' && h('span', { class: 'warn' }, 'High'), i.ai && h('span', { class: `say say-${i.ai.suggestion}` }, SAY[i.ai.suggestion])));
+  }
+  const pending = pendingIds.has(id);
+  if (row.pending !== pending) row.el.classList.toggle('is-pending', row.pending = pending);
+  const isCurrent = id === current;
+  if (row.current !== isCurrent) {
+    row.current = isCurrent;
+    if (isCurrent) row.el.setAttribute('aria-current', 'true'); else row.el.removeAttribute('aria-current');
+  }
+  const on = picked.has(id);
+  if (row.box.checked !== on) row.box.checked = on;
+  return row.el;
 }
 
 function open(id) {
   current = id; picked.clear();
   drawList(); drawDetail();
+  // Focus stays on a row that was used, so take it along with J and K. Otherwise Enter would reopen the earlier issue.
+  if (document.activeElement?.closest('.list')) $('.item[aria-current] > button')?.focus({ preventScroll: true });
   $('.decide')?.classList.toggle('reading', Boolean(id));
   const detail = $('.detail');
   if (detail) detail.scrollTop = 0;
