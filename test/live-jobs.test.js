@@ -151,6 +151,18 @@ test('a place freed while a launch is awaited is used in the same pass', async (
   assert.deepEqual(f.jobs.all().reverse().map((j) => j.state), ['running', 'needs_you', 'running', 'running', 'running']);
 });
 
+test('a project that was full when the pass began is used once a worker there finishes', async (t) => {
+  const f = setup(t, [host('pc')]);
+  setSettings(f.db, { maxRunning: 9, maxPerRepo: 2 });
+  const running = ['x', 'y'].map((thread) => f.add({ repo: 'a/one', state: 'running', env: 'pc', thread }));
+  for (const repo of ['a/two', 'a/two', 'b/three', 'b/three', 'a/one']) f.add({ repo, env: 'pc' });
+  const started = await launch(f, { maxRunning: 9, maxPerRepo: 2, limit: 9 }, async (o, sent) => {
+    if (sent.length === 1) f.jobs.set(running[0], { state: 'done', ended_at: Date.now() });
+    await new Promise((r) => setTimeout(r, 5));
+  });
+  assert.deepEqual(started, [3, 4, 5, 6, 7]);
+});
+
 test('nothing is sent to an unreachable machine, and other machines still take work', async (t) => {
   const f = setup(t, [host('pc'), host('away', { reachable: false })]);
   setSettings(f.db, { maxRunning: 9, maxPerRepo: 9 });
