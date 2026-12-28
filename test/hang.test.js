@@ -41,7 +41,9 @@ test('only these commands are abandoned at their timeout', () => {
   const files = ['server.js', ...['lib', 'bin'].flatMap((d) => readdirSync(join(root, d)).map((f) => `${d}/${f}`))];
   const lines = files.filter((f) => f !== 'lib/run.js').flatMap((f) => readFileSync(join(root, f), 'utf8').split('\n').filter((l) => l.includes('readOnly:') && !l.includes('DatabaseSync')).map((l) => `${f} ${l}`));
   // Add to this list only a command that certainly changes nothing.
-  const known = [/lookup.js .*input: JSON.stringify\(\{ query \}\), readOnly: true/, /github.js .*run\('git', .*'remote', 'get-url'/, /github.js .*run\('gh', args,/, /github.js .*run\('gh', \['api', `repos\/\$\{repo\}\/issues\/\$\{number\}`\],/, /machines.js .*run\('t3', \['thread', 'show'/, /routing.js .*'score.py'/];
+  const known = [/lookup.js .*input: JSON.stringify\(\{ query \}\), readOnly: true/, /remotes\.js .*run\('git', \['var', name\], \{ readOnly: true \}\)/,
+    /remotes\.js .*run\('git', \['-C', root, 'config', '--list', '--show-origin', '-z'\], \{ readOnly: true \}\)/,
+    /remotes\.js .*run\('git', \['-C', root, 'remote', 'get-url', 'origin'\], \{ readOnly: true \}\)/, /github.js .*run\('gh', args,/, /github.js .*run\('gh', \['api', `repos\/\$\{repo\}\/issues\/\$\{number\}`\],/, /machines.js .*run\('t3', \['thread', 'show'/, /routing.js .*'score.py'/];
   assert.equal(lines.length, known.length, lines.join('\n'));
   for (const k of known) assert.equal(lines.filter((l) => k.test(l)).length, 1, String(k));
   // The GraphQL helper takes any query, so check that it is only given queries.

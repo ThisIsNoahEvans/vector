@@ -15,6 +15,7 @@ A local web page for deciding what happens to open GitHub issues across every T3
 - Choosing a machine pins the worker to it even when the model stays automatic. Triage launches pinned groups directly, waits if the machine is unavailable and checks the thread and project on that machine before reporting it as running. The orchestrator supervises these workers too. If confirmation fails, check T3 before retrying to avoid duplicate work.
 - Other machines need a one-time "Connect to T3" in Settings. The access is kept in `data/t3-access.json` and can be revoked in T3 under Authorized clients. Without it, only work compatible with this PC can start.
 - Close, comment and reopen act on GitHub straight away. "Later" is stored only here.
+- A checkout's `origin` remote is remembered until its git config, or yours, changes (`lib/remotes.js`). A config that uses `include` is read every time.
 - In one-thread mode, threads that stop early are reminded up to three times, then listed under "Needs you".
 
 Each machine takes as many agents as its free memory, processor and disk allow (`capacity` in `lib/machines.js`), a few at a time so each batch shows in the readings before the next. On this PC it also reads swap and memory stalls from the kernel. With under 10% of swap left it starts one agent at a time and keeps twice as much memory free. While tasks are stalled on memory it starts none. Settings holds the total, per-project and optional per-machine limits.
