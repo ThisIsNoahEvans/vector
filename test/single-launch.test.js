@@ -32,7 +32,7 @@ function setup(t, picks) {
   });
   const states = () => jobs.all().map((j) => j.state).reverse();
   const pump = async () => { jobs.pump(); while (states().includes('starting')) await new Promise((r) => setTimeout(r, 5)); };
-  return { jobs, started, states, pump };
+  return { jobs, started, states, pump, machines, db };
 }
 
 for (const [name, pick] of [['its machine', { env: 'pc' }], ['its machine and model', { env: 'pc', ...MODEL }]]) {
@@ -55,3 +55,57 @@ test('a place taken while a pinned job is starting still sends it back to the qu
   while (f.states().includes('starting')) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual([f.started, f.states()], [[], ['queued', 'running']]);
 });
+
+for (const outcome of ['success', 'timeout']) {
+  test(`a slow worker launch holds only its own host until ${outcome === 'success' ? 'confirmation' : 'the pause ends'}`, async t => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const pick = { env: 'pc', ...MODEL };
+    const { db, jobs, machines, states, started } = setup(t, [pick, pick]);
+    setSettings(db, { manager: 'single', maxRunning: 9, maxPerRepo: 9, machineLimits: { pc: 5 } });
+    const pc = machines.get('pc');
+    const other = { ...pc, id: 'other', label: 'Other' };
+    machines.all = () => [pc, other];
+    machines.get = id => id === 'pc' ? pc : other;
+    const reply = Promise.withResolvers();
+    const start = machines.start;
+    machines.start = async ({ jobId }) => {
+      started.push(jobId);
+      return reply.promise;
+    };
+    jobs.set(1, { state: 'starting' });
+    const first = jobs.startWorker([jobs.get(1)], pick);
+    assert.deepEqual(started, [1]);
+    now += 29_999;
+    assert.equal(jobs.hold(jobs.get(2), 'pc', jobs.live()), null);
+    now++;
+    await machines.refresh();
+    assert.equal(machines.get('pc').reachable, true);
+    assert.match(jobs.hold(jobs.get(2), 'pc', jobs.live()), /launch.*not answering/);
+    assert.ok(jobs.roomOn('other').room > 0);
+    assert.equal(jobs.roomNow()([jobs.get(2)]), false);
+    jobs.pump();
+    assert.deepEqual(states(), ['starting', 'queued']);
+    assert.deepEqual(started, [1]);
+    if (outcome === 'success') {
+      reply.resolve({ threadId: 'confirmed', link: 'url' });
+      await first;
+      assert.deepEqual(states(), ['running', 'queued']);
+    } else {
+      reply.reject(new DOMException('The operation timed out', 'TimeoutError'));
+      await first;
+      assert.deepEqual(states(), ['needs_you', 'queued']);
+      now += 179_999;
+      jobs.pump();
+      assert.match(jobs.roomOn('pc').why, /timed out/);
+      assert.deepEqual(states(), ['needs_you', 'queued']);
+      now++;
+    }
+    assert.ok(jobs.roomOn('pc').room > 0);
+    machines.start = start;
+    jobs.set(2, { state: 'starting' });
+    await jobs.startWorker([jobs.get(2)], pick);
+    assert.deepEqual(started, [1, 2]);
+    assert.deepEqual(states(), [outcome === 'success' ? 'running' : 'needs_you', 'running']);
+  });
+}
