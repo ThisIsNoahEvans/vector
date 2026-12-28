@@ -32,7 +32,7 @@ Approval notices accumulate in the run. Neon can read changes while busy and get
 
 Workers with pending PR checks use T3’s `watch_pull_request` when available. After confirming the watch they report the PR and head with `TRIAGE: WAITING CHECKS`. When resumed they verify the current head, base, checks and reviews again. A watch grants no merge slot and does not cover post-merge CI or deployment.
 
-The Agents view shows when a worker is on a different machine from the one Triage suggested at launch, for example after Neon recovers a failed launch elsewhere. Neon can give an optional reason with `bin/triage started JOB THREAD ENV --why "reason"`. Jobs launched before this was recorded show no comparison.
+The Agents view shows when a worker is on a different machine from the one Triage suggested at launch, for example after Neon recovers a failed launch elsewhere. Neon can give an optional reason with `bin/triage started JOB THREAD ENV --why "reason"`. Jobs launched before this was recorded show no comparison. Agents lists all unfinished jobs. For completed and cancelled jobs it shows the latest 50 in each group and gives the full counts.
 
 New runs use automatic launches. A run already active during the upgrade retains its old launcher. Before switching it over, have Neon stop launching and register all outstanding starts. Resolve any uncertain launches and then run `bin/triage handover THREAD_ID` with the active supervisor's thread ID. Check `bin/triage list` for `"launcher": "triage"`. Neon still handles explicit `joinThread` additions and recovery.
 
