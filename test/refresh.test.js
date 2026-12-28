@@ -163,3 +163,14 @@ test('a caller that acts on a machine being out of reach waits for its reply, ev
   await reply.answer(); await patient;
   assert.equal(f.bad().reachable, true);
 });
+
+test('a name learned from a redirect follows its project to a new title and folder', async (t) => {
+  const f = await fixture(t);
+  const projects = () => f.machines.get('good').projects;
+  projects().set('a/renamed', projects().get('a/b')); // as a sync does when GitHub answers with another name
+  const was = replies.t3_project_list;
+  t.after(() => { replies.t3_project_list = was; });
+  replies.t3_project_list = { projects: [{ ...project, title: 'Moved', workspaceRoot: '/moved' }] };
+  await f.refresh({ full: true });
+  assert.deepEqual([...projects()].map(([name, p]) => [name, p.title, p.root]), [['a/b', 'Moved', '/moved'], ['a/renamed', 'Moved', '/moved']]);
+});
