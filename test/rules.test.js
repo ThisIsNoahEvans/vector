@@ -120,3 +120,8 @@ test('workers distinguish a confirmed PR watch from permission to merge', () => 
     assert.equal(prompt.includes('explicit grant from Neon'), Boolean(supervisor));
   }
 });
+
+test('the worker prompt asks agents to share the machine, without skipping the checks', () => {
+  const prompt = workerPrompt({ issue: { url: 'u', number: 4 }, repo: 'a/b', base: 'trunk' });
+  for (const phrase of ['Run the full checks once before you push', 'latest trunk before opening', 'check again before merging', 'Never stop ones you did not start', 'sleep or polling loops']) assert.ok(prompt.includes(phrase), phrase);
+});
