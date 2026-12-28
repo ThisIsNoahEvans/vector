@@ -23,6 +23,32 @@ test('pickEncoding prefers br over gzip and skips non-compressible types', () =>
   assert.equal(pickEncoding('', 'application/json'), null);
 });
 
+test('pickEncoding never uses a refused encoding and follows the client\'s preference', () => {
+  for (const [accept, want] of [
+    ['br;q=0, gzip', 'gzip'], ['br; q=0.000, gzip; q=0', null], ['BR;Q=0, GZIP', 'gzip'], ['gzip;q=0', null],
+    ['br;q=0.4, gzip;q=0.8', 'gzip'], ['br;q=0.8, gzip;q=0.8', 'br'],
+    ['*', 'br'], ['br;q=0, *', 'gzip'], ['gzip, *;q=0', 'gzip'], ['*;q=0', null],
+    ['identity, gzip;q=0.5', null], ['identity;q=0.5, gzip', 'gzip'],
+    ['br;q=oops', null], ['x-br, deflate', null], [undefined, null],
+  ]) assert.equal(pickEncoding(accept, 'application/json'), want, String(accept));
+});
+
+test('a refused encoding is not used for JSON or files, even after another client was sent it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-http-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'app.js');
+  writeFileSync(path, 'export const a = 1;\n'.repeat(100));
+  const get = (accept) => {
+    const [json, file] = [fakeRes(), fakeRes()];
+    sendResponse({ headers: { 'accept-encoding': accept } }, json, 200, { text: 'x'.repeat(2000) });
+    sendStatic({ headers: { 'accept-encoding': accept } }, file, path, 'text/javascript');
+    return [json, file].map((r) => r.headers['content-encoding']);
+  };
+  assert.deepEqual(get('br, gzip'), ['br', 'br']);
+  assert.deepEqual(get('br;q=0, gzip'), ['gzip', 'gzip']);
+  assert.deepEqual(get('br;q=0, gzip;q=0'), [undefined, undefined]);
+});
+
 test('sendResponse compresses large JSON responses and leaves tiny ones plain', () => {
   const small = fakeRes();
   sendResponse({ headers: { 'accept-encoding': 'br, gzip' } }, small, 200, { rev: 1, unchanged: true });
@@ -80,4 +106,22 @@ test('etagMatches handles wildcards, weak tags, and lists', () => {
   assert.equal(etagMatches('"def", "abc"', '"abc"'), true);
   assert.equal(etagMatches('*', '"abc"'), true);
   assert.equal(etagMatches('"def"', '"abc"'), false);
+});
+
+test('refusing identity also applies to tiny responses and cached files', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-http-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'tiny.js');
+  writeFileSync(path, 'true');
+  for (const accept of ['gzip', 'gzip, identity;q=0', '*;q=0']) {
+    const req = { headers: { 'accept-encoding': accept } };
+    const json = fakeRes(), file = fakeRes();
+    sendResponse(req, json, 200, true);
+    sendStatic(req, file, path, 'text/javascript');
+    for (const r of [json, file]) {
+      if (accept === '*;q=0') assert.equal(r.code, 406);
+      else if (accept === 'gzip') assert.equal(r.body.toString(), 'true');
+      else assert.equal(gunzipSync(r.body).toString(), 'true');
+    }
+  }
 });
