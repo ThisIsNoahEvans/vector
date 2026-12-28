@@ -355,8 +355,7 @@ function draw(fresh) {
   if (!S) return;
   const main = $('#main');
   if (view === 'jobs') {
-    pollPlan = null;
-    planAbort?.abort();
+    leaveDetail();
     return drawJobs(main, fresh);
   }
   if (fresh || !$('.decide', main)) {
@@ -628,13 +627,18 @@ const close = (ids, body, ui) => decide(ids, '/api/close', body, 'closed', async
 
 /* ---------- detail ---------- */
 let drawing = 0;
-function drawDetail() {
-  const box = $('.detail');
-  if (!box) return;
+/** Give up on whatever the panel was loading, and make any answer already on its way count as old. */
+function leaveDetail() {
   drawing += 1;
   pollPlan = null;
   issueAbort?.abort();
   planAbort?.abort();
+}
+
+function drawDetail() {
+  const box = $('.detail');
+  if (!box) return;
+  leaveDetail();
 
   panelBehind = false;
 
