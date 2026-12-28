@@ -67,6 +67,23 @@ test('full swap slows new agents and doubles the memory kept free, without stopp
   assert.equal(at({ swapFreePercent: 1, memoryAvailableGb: 6 }).why, 'not enough free memory');
   assert.equal(at({ swapFreePercent: undefined }).room, 5); // no swap, or a machine that does not report it
 });
+test('CI jobs that have just started hold memory before their use shows, up to a limit', () => {
+  const at = (ciJobs, memoryAvailableGb = 13) => capacity(machine({ id: 'pc', load: { memoryAvailableGb, memoryTotalGb: 32, ciJobs } }));
+  const ceilings = [0, 4, 8, 12, 500].map((n) => at(n).ceiling);
+  assert.deepEqual(ceilings, [13, 9, 5, 5, 5]); // a burst lowers it, and never past the 6 GB held in all
+  assert.deepEqual([at(8, 9).room, at(8, 9).why], [0, 'holding memory for CI jobs that just started']);
+  assert.equal(at(8, 3).why, 'not enough free memory'); // it was short without them
+  for (const bad of [undefined, null, NaN, -5]) assert.deepEqual(at(bad), at(0));
+});
+test('CI starts are read for this PC with and without an answer from T3', async () => {
+  for (const connected of [false, true]) {
+    const call = async (name) => (name === 't3_environment_links' ? { links: [] } : name === 't3_environment_read'
+      ? { label: 'pc', platform: { os: 'linux', machine: 'desktop' }, machine: { memoryAvailableGb: 14, memoryTotalGb: 32, diskFreeGb: 40 } } : { total: 0 });
+    const machines = createMachines({ localId: 'pc', mcp: { connected: () => connected, call }, onChange() {}, ciStarts: async () => 3 });
+    await machines.refresh();
+    assert.equal(machines.get('pc').load.ciJobs, 3);
+  }
+});
 test('memory figures come from the kernel, and a stall is told apart from a busy hour', () => {
   const info = 'MemTotal:       32000000 kB\nMemAvailable:   11000000 kB\nSwapCached:  5 kB\nSwapTotal:      16000000 kB\nSwapFree:         160000 kB\n';
   const psi = (a, b) => `some avg10=99.00 avg60=99.00 avg300=9.00 total=1\nfull avg10=${a} avg60=${b} avg300=0.00 total=1\n`;

@@ -7,6 +7,7 @@ import { openDb, listWork, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, scheduleApproval } from './lib/jobs.js';
 import { createMachines } from './lib/machines.js';
+import { createLaunchFile, recentLaunches } from './lib/runners.js';
 import { createOrchestrator } from './lib/orchestrator.js';
 import { createNotifier } from './lib/notify.js';
 import { createGrok } from './lib/grok.js';
@@ -27,13 +28,19 @@ const SYNC_EVERY = 10 * 60_000;
 
 const db = openDb(join(DATA, 'triage.sqlite'));
 let rev = Date.now();
-const onChange = () => { rev += 1; };
+let noteLaunches = () => {};
+const onChange = () => { rev += 1; noteLaunches(); };
 const changes = createChanges();
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
 const machines = createMachines({ mcp, onChange });
 const sync = createSync({ db, machines, onChange });
 const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (job, message) => orchestrator.tell(job, message) });
 const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
+// Tells the CI runner autoscaler on this PC about agents that have just started. A test copy must not overwrite the live list.
+if (process.env.NO_BACKGROUND !== '1' && process.platform === 'linux') {
+  noteLaunches = createLaunchFile({ read: () => recentLaunches(jobs.live(), machines.localId) });
+  noteLaunches();
+}
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
 const notifier = createNotifier({ db, jobs, publicUrl, onChange });
