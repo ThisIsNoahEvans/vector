@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { capacity, rankMachines, remoteAccounts, createMachines } from '../lib/machines.js';
+import { capacity, memoryFrom, rankMachines, remoteAccounts, createMachines } from '../lib/machines.js';
 import { createMcp } from '../lib/mcp.js';
 import { choose, resolvePick } from '../lib/routing.js';
 
@@ -59,6 +59,22 @@ test('a machine takes agents in steps, within its memory, its health and the lim
   assert.equal(at({ pressure: { io: 'critical' } }).room, 0);
   assert.match(at({}, { jobs: jobs(3, 0), limit: 3 }).why, /your limit of 3/);
   assert.equal(at({ memoryAvailableGb: 4.7 }, { limit: 40 }).room, 2); // a limit never adds room
+});
+test('full swap slows new agents and doubles the memory kept free, without stopping them', () => {
+  const at = (over) => capacity(machine({ id: 'pc', load: { memoryAvailableGb: 16, memoryTotalGb: 32, ...over } }));
+  assert.deepEqual([at({ swapFreePercent: 50 }).room, at({ swapFreePercent: 50 }).ceiling], [5, 17]);
+  assert.deepEqual([at({ swapFreePercent: 1 }).room, at({ swapFreePercent: 1 }).ceiling], [1, 12]);
+  assert.equal(at({ swapFreePercent: 1, memoryAvailableGb: 6 }).why, 'not enough free memory');
+  assert.equal(at({ swapFreePercent: undefined }).room, 5); // no swap, or a machine that does not report it
+});
+test('memory figures come from the kernel, and a stall is told apart from a busy hour', () => {
+  const info = 'MemTotal:       32000000 kB\nMemAvailable:   11000000 kB\nSwapCached:  5 kB\nSwapTotal:      16000000 kB\nSwapFree:         160000 kB\n';
+  const psi = (a, b) => `some avg10=99.00 avg60=99.00 avg300=9.00 total=1\nfull avg10=${a} avg60=${b} avg300=0.00 total=1\n`;
+  assert.deepEqual(memoryFrom(info, psi('3.80', '2.40')), { memoryAvailableGb: 11, swapFreePercent: 1, memoryStalled: false });
+  assert.equal(memoryFrom(info, psi('2.00', '53.69')).memoryStalled, true);
+  assert.equal(memoryFrom(info, psi('12.00', '1.00')).memoryStalled, true);
+  assert.equal(memoryFrom(info).memoryStalled, false);
+  assert.equal(memoryFrom('MemAvailable: 1000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n').swapFreePercent, undefined);
 });
 test('work moves to another machine when the best one is full, unless it needs that one', () => {
   const full = { memoryAvailableGb: 6, memoryTotalGb: 32, diskFreeGb: 5 };
