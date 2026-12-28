@@ -44,3 +44,33 @@ test('an account whose usage may not be read is never looked up', async () => {
   assert.deepEqual(asked, []);
   assert.equal(account.weeklyUsedPct, undefined);
 });
+
+test('each Codex home keeps its own limits, whichever is read first', async () => {
+  signIn('one', 'acct-1'); signIn('two', 'acct-2');
+  used = { 'acct-1': 91, 'acct-2': 3 };
+  for (const order of [['one', 'two'], ['two', 'one']]) {
+    const accounts = await load();
+    asked = [];
+    configure(order.map((id) => ({ id })));
+    assert.deepEqual(weekly(await accounts()), { one: 91, two: 3 });
+    assert.deepEqual(weekly(await accounts()), { one: 91, two: 3 });
+    assert.equal(asked.length, 2, 'the second read of each comes from the cache');
+  }
+});
+
+test('a failed lookup leaves only its own account unknown', async () => {
+  signIn('one', 'acct-broken'); signIn('two', 'acct-2');
+  used = { 'acct-2': 3 };
+  configure([{ id: 'one' }, { id: 'two' }]);
+  assert.deepEqual(weekly(await (await load())()), { one: undefined, two: 3 });
+});
+
+test('signing in to another account in the same home drops the limits of the last one', async () => {
+  const accounts = await load();
+  used = { 'acct-1': 91, 'acct-2': 3 };
+  configure([{ id: 'one' }]);
+  signIn('one', 'acct-1');
+  assert.deepEqual(weekly(await accounts()), { one: 91 });
+  signIn('one', 'acct-2');
+  assert.deepEqual(weekly(await accounts()), { one: 3 });
+});
