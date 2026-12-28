@@ -80,7 +80,7 @@ class Element extends Node {
   }
   setAttribute(k, v) { this.attrs.set(k, String(v)); if (k.startsWith('data-')) this.dataset[camel(k.slice(5))] = String(v); else if (typeof this[k] === 'boolean') this[k] = true; }
   getAttribute(k) { return this.attrs.get(k) ?? null; }
-  hasAttribute(k) { return this.attrs.has(k); }
+  hasAttribute(k) { return k === 'hidden' ? this.hidden : this.attrs.has(k); }
   removeAttribute(k) { this.attrs.delete(k); }
 
   get value() {
