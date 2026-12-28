@@ -107,3 +107,21 @@ test('etagMatches handles wildcards, weak tags, and lists', () => {
   assert.equal(etagMatches('*', '"abc"'), true);
   assert.equal(etagMatches('"def"', '"abc"'), false);
 });
+
+test('refusing identity also applies to tiny responses and cached files', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-http-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'tiny.js');
+  writeFileSync(path, 'true');
+  for (const accept of ['gzip', 'gzip, identity;q=0', '*;q=0']) {
+    const req = { headers: { 'accept-encoding': accept } };
+    const json = fakeRes(), file = fakeRes();
+    sendResponse(req, json, 200, true);
+    sendStatic(req, file, path, 'text/javascript');
+    for (const r of [json, file]) {
+      if (accept === '*;q=0') assert.equal(r.code, 406);
+      else if (accept === 'gzip') assert.equal(r.body.toString(), 'true');
+      else assert.equal(gunzipSync(r.body).toString(), 'true');
+    }
+  }
+});
