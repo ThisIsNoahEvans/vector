@@ -1,6 +1,8 @@
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -36,11 +38,15 @@ const configure = (accounts) => {
 const load = async () => (await import(`../lib/usage.js?copy=${++copy}`)).accounts;
 const weekly = (list) => Object.fromEntries(list.map((a) => [a.id, a.weeklyUsedPct]));
 
-test('an account whose usage may not be read is never looked up', async () => {
+test('an account whose usage may not be read is never looked up', async (t) => {
+  const read = t.mock.method(fs, 'readFile');
+  syncBuiltinESMExports();
+  t.after(() => { read.mock.restore(); syncBuiltinESMExports(); });
   signIn('one', 'acct-1');
   used = { 'acct-1': 91 };
   configure([{ id: 'one', usageAccess: 'denied', usageLimits: { checkedAt: new Date().toISOString(), windows: [{ id: 'w', kind: 'weekly', usedPercent: 12 }] } }]);
   const [account] = await (await load())();
+  assert.ok(!read.mock.calls.some((call) => call.arguments[0].endsWith('auth.json')));
   assert.deepEqual(asked, []);
   assert.equal(account.weeklyUsedPct, undefined);
 });
