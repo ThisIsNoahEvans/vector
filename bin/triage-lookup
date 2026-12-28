@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+import { lookup } from '../lib/lookup.js';
+
+try {
+  console.log(JSON.stringify(await lookup(process.argv.slice(2)), null, 2));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
