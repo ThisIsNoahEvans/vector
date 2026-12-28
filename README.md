@@ -98,3 +98,9 @@ State is in `data/triage.sqlite`. The page's list is read from its `issue_list` 
 Workers request the merge slot in their own final status line. They do not need to send a separate message. The monitor reads changed turns and batches updates for Neon. Neon checks the current evidence before granting a slot, records the grant with `note`, verifies deployment before releasing it and processes unrelated repositories in parallel. Only Neon can grant the next slot. A report alone never marks a job done.
 
 On each pass Neon reads unfinished workers that stopped, checks for genuine waits and resumes the same thread with a concrete next step when safe. It records attempts and changes approach if a blocker persists. Active checks, other workers’ slots, pauses and withdrawals are respected. Neon finishes safe work first and asks only for indispensable input such as a private sign-in, access grant or unresolved owner decision. Other jobs continue while the owner is away.
+
+### Checking several GitHub references
+
+Run `bin/triage-lookup sample/app#12 sample/docs#8` for up to 20 issues or PRs across repositories. It uses the local GitHub CLI login and makes one read-only GraphQL request. Output follows input order. A missing record or API error fails the command, so retry smaller groups to isolate inaccessible references.
+
+Use the summaries to plan which workers to read. A missing review decision or check rollup is unknown. Check the actual head, individual required checks, reviews, base, post-merge CI and rollout independently. This command cannot grant slots or mark jobs done.
