@@ -81,10 +81,11 @@ test('the account order is validated and ends when it says', () => {
   assert.deepEqual(set([]), []);
 });
 
-test('limits older than fifteen minutes count as unknown', () => {
+test('limits older than fifteen minutes, or of unknown age, count as unknown', () => {
   const t = Date.parse('2026-12-23T12:00:00Z');
   const usage = (checkedAt) => ({ checkedAt, windows: [{ id: '3p-weekly', kind: 'weekly', usedPercent: 0 }, { id: 'w', kind: 'weekly', usedPercent: 60, resetsAt: '2026-12-27T12:00:00Z', windowDurationMins: 10080 }] });
   assert.deepEqual(fromCache(usage('2026-12-23T11:30:00Z'), t), {});
+  for (const unknown of [undefined, null, '', 'yesterday']) assert.deepEqual(fromCache(usage(unknown), t), {}, String(unknown));
   const fresh = fromCache(usage('2026-12-23T11:55:00Z'), t);
   assert.equal(fresh.weeklyUsedPct, 60);
   assert.equal(fresh.forecastHit, true); // 60% gone with 3 of 7 days elapsed
