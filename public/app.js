@@ -633,12 +633,21 @@ function drawDetail() {
   }
   const animate = lastDetailKey !== i.id;
   lastDetailKey = i.id;
-  const a = i.ai;
-  const fact = (t, ...d) => [h('dt', {}, t), h('dd', {}, ...d)];
   const wrap = h('div', { class: animate ? 'detail-enter' : null },
     h('button', { class: 'back', type: 'button', onclick: () => open(null) }, 'Back to list'),
     h('h2', {}, i.title),
     h('p', { class: 'meta' }, ext(i.url, `${repoName(i.repo)} #${i.number}`), h('span', {}, `Opened ${ago(i.createdAt)}`), i.prs.map((p) => ext(p.url, `PR #${p.number} ${p.state.toLowerCase()}`))),
+    classification(i),
+    approvePanel(i), closePanel([i.id], i),
+    h('section', { class: 'section', id: 'original' }, h('h3', {}, 'Original issue'), [92, 78, 86, 62, 40].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` }))));
+  box.replaceChildren(wrap);
+  void loadOriginal(i, drawing);
+}
+
+function classification(i) {
+  const a = i.ai;
+  const fact = (t, ...d) => [h('dt', {}, t), h('dd', {}, ...d)];
+  return h('div', { id: 'classification' },
     a ? [h('p', { class: 'lede' }, a.summary), h('dl', { class: 'facts' },
       fact('Suggestion', h('b', {}, SAY[a.suggestion]), `. ${a.suggestion_why}`),
       fact('Agent', h('b', {}, CAN[a.achievable]), `. ${a.achievable_why}`),
@@ -646,11 +655,7 @@ function drawDetail() {
       a.risks.length > 0 && fact('Take care', h('span', { class: 'warn' }, `This ${a.risks.map((r) => RISK[r]).join(', ')}.`)),
       a.duplicate_of && fact('Same as', ext(i.url.replace(/\d+$/, a.duplicate_of), `#${a.duplicate_of} ${S.issues.find((x) => x.repo === i.repo && x.number === a.duplicate_of)?.title ?? ''}`)),
       fact('Type', `${TYPE[a.type]}, ${SEVERITY[a.severity].toLowerCase()} severity, difficulty ${a.c} of 10`))].flat()
-      : h('p', { class: 'lede muted' }, i.aiError ? `Could not sort this one: ${i.aiError}. Refresh to try again.` : 'Not sorted yet. The original is below.'),
-    approvePanel(i), closePanel([i.id], i),
-    h('section', { class: 'section', id: 'original' }, h('h3', {}, 'Original issue'), [92, 78, 86, 62, 40].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` }))));
-  box.replaceChildren(wrap);
-  void loadOriginal(i, drawing);
+      : h('p', { class: 'lede muted' }, i.aiError ? `Could not sort this one: ${i.aiError}. Refresh to try again.` : 'Not sorted yet. The original is below.'));
 }
 
 function approvePanel(i) {
@@ -690,7 +695,7 @@ function approvePanel(i) {
     const { account } = find();
     fill(why, `${m.label} ${env ? 'is your choice' : 'was picked'}: ${m.reasons.join(', ')}. `,
       account ? `${account.label} has ${account.weeklyUsedPct == null ? 'unknown usage' : `used ${Math.round(account.weeklyUsedPct)}% of its week`}. ` : '',
-      fixed ? 'The model is your choice. ' : best()?.priority != null ? `You put this account first, and your routing guide picks this model on it for difficulty ${i.ai?.c ?? 6} of 10. ` : `Your routing guide suggests this model for difficulty ${i.ai?.c ?? 6} of 10. `,
+      fixed ? 'The model is your choice. ' : best()?.priority != null ? `You put this account first, and your routing guide picks this model on it for difficulty ${S.issues.find((x) => x.id === i.id)?.ai?.c ?? 6} of 10. ` : `Your routing guide suggests this model for difficulty ${S.issues.find((x) => x.id === i.id)?.ai?.c ?? 6} of 10. `,
       !fixed && plan.choice.weaker && 'Stronger models are out of quota, so it may struggle. ',
       env && reset);
   };
@@ -823,6 +828,7 @@ function toggleClose() {
   p.hidden = !p.hidden;
   $('#do-close')?.setAttribute('aria-expanded', String(!p.hidden));
   if (!p.hidden) {
+    p.dataset.opened = 'yes';
     p.classList.remove('reveal');
     void p.offsetWidth;
     p.classList.add('reveal');
@@ -1263,8 +1269,14 @@ async function refresh(force = false, quiet = false) {
   if (next) { base = next; store.set('state_cache', next); }
   S = base;
   draw(!hadState);
-  // Redraw the open issue only when its sorting first arrives, so typed text is never lost.
-  if (current && view !== 'jobs' && !before && S.issues.find((i) => i.id === current)?.ai && !$('#note')?.value) drawDetail();
+  // Keep the actual inputs, including focus and manual routing, while the first advice arrives.
+  const issue = current && !before && S.issues.find((i) => i.id === current);
+  if (issue?.ai && $('#classification')) {
+    $('#classification').replaceWith(classification(issue));
+    if (!$('#close').dataset.opened) $('#close').replaceWith(closePanel([issue.id], issue));
+    if (issue.ai.achievable === 'answer_first') $('#note').placeholder = 'Answer the question above';
+    pollPlan?.(true);
+  }
 }
 
 let pollTimer = null;
