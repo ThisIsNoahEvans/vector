@@ -545,6 +545,21 @@ function applyLocalDecision(path, ids, body) {
 
 const BATCH_LIMIT = 200;
 
+/** Send any number of ids, in batches the server accepts. Returns the ones that failed, each with its error. */
+async function sendAll(path, ids, body) {
+  const failed = [];
+  for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
+    const chunk = ids.slice(i, i + BATCH_LIMIT);
+    try {
+      const out = await call(path, { ids: chunk, ...body });
+      failed.push(...out.failed);
+    } catch (e) {
+      for (const id of chunk) failed.push({ id, error: e.message });
+    }
+  }
+  return failed;
+}
+
 async function decide(ids, path, body, done, undo, ui = {}) {
   if (!ids.length) return;
   const at = order.indexOf(ids[0]);
@@ -552,16 +567,7 @@ async function decide(ids, path, body, done, undo, ui = {}) {
     for (const id of ids) pendingIds.add(id);
     drawList();
     try {
-      const failed = [];
-      for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
-        const chunk = ids.slice(i, i + BATCH_LIMIT);
-        try {
-          const out = await call(path, { ids: chunk, ...body });
-          failed.push(...out.failed);
-        } catch (e) {
-          for (const id of chunk) failed.push({ id, error: e.message });
-        }
-      }
+      const failed = await sendAll(path, ids, body);
       const failedSet = new Set(failed.map((f) => f.id));
       const succeeded = ids.filter((id) => !failedSet.has(id));
       const good = succeeded.length;
@@ -602,9 +608,10 @@ const later = (ids, on = true, ui) => decide(ids, '/api/later', { later: on }, o
   await refresh(true);
 }, { busyText: on ? 'Moving…' : 'Restoring…', ...ui });
 
-const close = (ids, body, ui) => decide(ids, '/api/close', body, 'closed', async () => {
-  await call('/api/reopen', { ids });
-  await refresh(true);
+const close = (ids, body, ui) => decide(ids, '/api/close', body, 'closed', async (closed) => {
+  const failed = await sendAll('/api/reopen', closed);
+  await refresh(true).catch(() => {}); // the next poll catches up, and must not hide what happened here
+  if (failed.length) throw new Error(`${closed.length - failed.length} reopened. ${failed.length} failed: ${failed[0].id}: ${failed[0].error}`);
   toast('Reopened');
 }, { busyText: ids.length > 1 ? `Closing ${ids.length}…` : 'Closing…', ...ui });
 
