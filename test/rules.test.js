@@ -109,3 +109,14 @@ test('worker discovery keeps confirmed defects outside the proposal limit and re
   for (const phrase of ['each confirmed', 'zero to two', 'Improvement:', 'Idea:', 'whole new modules',
     'open and closed', 'separate owner approval']) assert.ok(prompt.includes(phrase), phrase);
 });
+
+test('workers distinguish a confirmed PR watch from permission to merge', () => {
+  for (const supervisor of [null, { job: 2, run: 1 }]) {
+    const prompt = workerPrompt({ issue: { url: 'u', number: 4 }, repo: 'a/b', base: 'main', supervisor });
+    assert.match(prompt, /watch_pull_request.*Confirm the watch is active/);
+    assert.match(prompt, /If unavailable or unsuccessful.*recheck the current head, base, checks and reviews/);
+    const marker = prompt.match(/TRIAGE: \w+ CHECKS/)[0];
+    assert.equal(readMarker(marker).detail, 'CHECKS');
+    assert.equal(prompt.includes('explicit grant from Neon'), Boolean(supervisor));
+  }
+});
