@@ -47,7 +47,7 @@ const matches = (el, selector) => selector.split(/,(?![^(]*\))/).some((one) => {
 
 class Element extends Node {
   childNodes = []; attrs = new Map(); listeners = []; dataset = {}; style = {}; scrollTop = 0; offsetWidth = 0;
-  hidden = false; disabled = false; checked = false; selected = false; open = false;
+  hidden = false; disabled = false; ticked = false; selected = false; open = false;
   constructor(tag, page) { super(); this.tag = tag; this.page = page; }
   get isConnected() { return this === this.page.body || super.isConnected; }
   get children() { return this.childNodes.filter((n) => n instanceof Element); }
@@ -89,6 +89,12 @@ class Element extends Node {
   }
   set value(v) { if (this.tag === 'select') for (const o of this.querySelectorAll('option')) o.selected = o.value === v; else this.typed = String(v); }
 
+  get checked() { return this.ticked; }
+  set checked(on) {
+    if (on && this.getAttribute('type') === 'radio') for (const el of this.closest('form')?.querySelectorAll('input') ?? []) if (el.name === this.name) el.ticked = false;
+    this.ticked = Boolean(on);
+  }
+
   matches(selector) { return matches(this, selector); }
   closest(selector) { for (let el = this; el instanceof Element; el = el.parentNode) if (el.matches(selector)) return el; return null; }
   querySelectorAll(selector) { return this.children.flatMap((el) => [...(el.matches(selector) ? [el] : []), ...el.querySelectorAll(selector)]); }
@@ -102,7 +108,6 @@ class Element extends Node {
   click() {
     if (this.disabled) return;
     const type = this.getAttribute('type');
-    if (type === 'radio') for (const el of this.closest('form').querySelectorAll('input')) if (el.name === this.name) el.checked = false;
     if (type === 'radio' || type === 'checkbox') { this.checked = type === 'radio' || !this.checked; this.fire('change'); }
     this.fire('click');
     if (type === 'submit') this.closest('form').fire('submit');

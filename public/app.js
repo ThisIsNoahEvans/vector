@@ -48,6 +48,7 @@ let lastError = '';
 let view = 'decide';
 let current = null;
 let lastDetailKey = null;
+let panelBehind = false; // the panel still names issues that are no longer ticked
 let order = [];
 const picked = new Set();
 const pendingIds = new Set();
@@ -406,7 +407,7 @@ function drawList() {
   order = [];
   if (picked.size) {
     const shown = new Set(rows.map((i) => i.id));
-    for (const id of picked) if (!shown.has(id)) picked.delete(id);
+    for (const id of picked) if (!shown.has(id)) { picked.delete(id); panelBehind = true; }
   }
   const kids = keys.flatMap((k) => {
     const list = groups.get(k).sort((a, b) => rank(a) - rank(b) || (a.repo + a.number).localeCompare(b.repo + b.number));
@@ -420,6 +421,8 @@ function drawList() {
     const known = new Set(S.issues.map((i) => i.id));
     for (const id of rowOf.keys()) if (!known.has(id)) rowOf.delete(id);
   }
+  // Not in the middle of a decision, which would offer the same issues again. It draws the list once more when it ends.
+  if (panelBehind && !pendingIds.size) drawDetail();
 }
 
 /* Rows and group headings are kept between draws, so focus, a half-made click and the scroll position survive a poll.
@@ -543,6 +546,7 @@ function applyLocalDecision(path, ids, body) {
 const BATCH_LIMIT = 200;
 
 async function decide(ids, path, body, done, undo, ui = {}) {
+  if (!ids.length) return;
   const at = order.indexOf(ids[0]);
   const run = async () => {
     for (const id of ids) pendingIds.add(id);
@@ -613,6 +617,8 @@ function drawDetail() {
   pollPlan = null;
   issueAbort?.abort();
   planAbort?.abort();
+
+  panelBehind = false;
 
   if (picked.size) {
     const key = `bulk:${picked.size}`;
@@ -824,6 +830,9 @@ function toggleClose() {
   }
 }
 
+/** What a panel for several issues may act on: those it names that are ticked now. */
+const stillTicked = (ids) => ids.filter((id) => picked.has(id));
+
 function closePanel(ids, i) {
   const start = i?.ai?.duplicate_of ? 'duplicate' : i?.ai?.achievable === 'looks_done' ? 'completed' : 'not_planned';
   const dup = h('input', { type: 'number', min: '1', value: String(i?.ai?.duplicate_of ?? ''), inputmode: 'numeric' });
@@ -834,7 +843,7 @@ function closePanel(ids, i) {
   const panel = h('form', { class: 'panel', id: 'close', hidden: Boolean(i), style: 'margin-top:12px', onsubmit: (e) => {
     e.preventDefault();
     const reason = $('input:checked', panel).value;
-    void close(ids, { reason, comment: comment.value, ...(reason === 'duplicate' ? { duplicateOf: Number(dup.value) || null } : {}) }, { btn: submitBtn, extras: [comment, dup] });
+    void close(i ? ids : stillTicked(ids), { reason, comment: comment.value, ...(reason === 'duplicate' ? { duplicateOf: Number(dup.value) || null } : {}) }, { btn: submitBtn, extras: [comment, dup] });
   } }, h('h3', {}, ids.length > 1 ? `Close ${ids.length} issues on GitHub` : 'Close on GitHub'),
   h('fieldset', { class: 'choices', 'aria-label': 'Reason', onchange: (e) => { dupField.hidden = e.target.value !== 'duplicate'; } }, options.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name: 'reason', value: v, checked: v === start }), t))),
   dupField, h('label', { class: 'field' }, h('span', {}, 'Comment'), comment), h('div', { class: 'row' }, submitBtn));
@@ -887,10 +896,18 @@ function drawBulk(box, ids, animate) {
   const care = list.filter((i) => i.ai?.risks.length).length;
   const approveBtn = h('button', { class: 'primary', type: 'button' }, `Approve ${ids.length}, build and deploy`);
   const laterBtn = h('button', { type: 'button' }, view === 'later' ? 'Back to Decide' : 'Later');
-  approveBtn.addEventListener('click', () => void approve(ids, null, '', { btn: approveBtn, extras: [laterBtn] }));
-  laterBtn.addEventListener('click', () => void later(ids, view !== 'later', { btn: laterBtn, extras: [approveBtn] }));
+  approveBtn.addEventListener('click', () => void approve(stillTicked(ids), null, '', { btn: approveBtn, extras: [laterBtn] }));
+  laterBtn.addEventListener('click', () => void later(stillTicked(ids), view !== 'later', { btn: laterBtn, extras: [approveBtn] }));
+  // The number ticked can change while the owner is typing here.
+  const closing = closePanel(ids);
+  const old = $('.bulk #close', box);
+  const typing = old && document.activeElement === $('textarea', old);
+  if (old) {
+    $('textarea', closing).value = $('textarea', old).value;
+    $(`input[value=${$('input:checked', old).value}]`, closing).checked = true;
+  }
 
-  const wrap = h('div', { class: animate ? 'detail-enter' : null },
+  const wrap = h('div', { class: `bulk${animate ? ' detail-enter' : ''}` },
     h('h2', {}, `${ids.length} selected`),
     h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
     h('section', { class: 'panel' },
@@ -898,9 +915,10 @@ function drawBulk(box, ids, animate) {
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
       care > 0 && h('p', { class: 'warn' }, `${care} of these carr${care === 1 ? 'ies' : 'y'} a risk, such as live data or permissions.`),
       h('div', { class: 'row' }, approveBtn, laterBtn)),
-    closePanel(ids),
+    closing,
     h('section', { class: 'section' }, h('h3', {}, 'Selected'), list.map((i) => h('p', { class: 'comment' }, i.title, h('br'), h('span', { class: 'muted small' }, `${repoName(i.repo)} #${i.number}${i.ai ? `. ${CAN[i.ai.achievable]}. Suggestion: ${SAY[i.ai.suggestion].toLowerCase()}` : ''}`)))));
   box.replaceChildren(wrap);
+  if (typing) $('textarea', closing).focus();
 }
 
 /* ---------- agents ---------- */
