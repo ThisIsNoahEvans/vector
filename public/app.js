@@ -952,14 +952,20 @@ function drawBulk(box, ids, animate) {
 }
 
 /* ---------- agents ---------- */
+const HISTORY = 50;
 function drawJobs(main, fresh) {
   if (document.activeElement?.closest?.('.job form') && $('.jobs')) return; // do not wipe a reply being typed
   const typed = new Map([...main.querySelectorAll('.job form input')].map((e) => [e.name, e.value]));
   const top = $('.jobs')?.scrollTop ?? 0;
   const box = h('div', { class: `jobs${fresh ? ' view-enter' : ''}` }, runPanel());
   for (const [st, name] of JOB_GROUPS) {
-    const list = S.jobs.filter((j) => (j.state === 'starting' ? 'running' : j.state) === st).sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0)).slice(0, 50);
-    if (list.length) box.append(h('h2', {}, `${name} (${list.length})`), ...list.map((j) => job(j, typed)));
+    const list = S.jobs.filter((j) => (j.state === 'starting' ? 'running' : j.state) === st).sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0));
+    if (!list.length) continue;
+    // Only history is cut short. Anything unfinished may need the owner.
+    const shown = ['done', 'cancelled'].includes(st) ? list.slice(0, HISTORY) : list;
+    box.append(h('h2', {}, `${name} (${list.length})`));
+    if (shown.length < list.length) box.append(h('p', { class: 'small muted' }, `Showing the latest ${HISTORY}.`));
+    box.append(...shown.map((j) => job(j, typed)));
   }
   if (!S.jobs.length) box.append(h('p', { class: 'empty' }, 'No agents yet. Approve an issue and its thread appears here, with a link into T3.'));
   main.replaceChildren(box);
