@@ -72,3 +72,21 @@ test('the timeline search keeps a visible label that names and focuses it', asyn
   // aria-label would override the visible text as the accessible name.
   assert.doesNotMatch(input, /aria-label/);
 });
+
+test('static segmented controls announce at most one pressed button on load', async () => {
+  const html = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const groups = html.matchAll(/<div\b[^>]*\sclass="(?:[^"]*\s)?seg(?:\s[^"]*)?"[^>]*>[\s\S]*?<\/div>/g);
+  let foundWorktreeFilter = false;
+
+  for (const [group] of groups) {
+    const pressed = [...group.matchAll(/<button\b[^>]*\saria-pressed="true"[^>]*>/g)];
+    assert.ok(pressed.length <= 1, group.split('>')[0]);
+    if (group.includes('id="wt-filter"')) {
+      foundWorktreeFilter = true;
+      assert.equal(pressed.length, 1);
+      assert.match(pressed[0][0], /\bdata-f="all"/);
+    }
+  }
+
+  assert.ok(foundWorktreeFilter, 'Expected the Worktrees segmented control');
+});
