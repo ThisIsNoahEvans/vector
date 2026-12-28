@@ -3,7 +3,7 @@
 A local web page for deciding what happens to open GitHub issues across every T3 project.
 
 - Reads open issues for each T3 project with a GitHub remote, every ten minutes.
-- Sorts new or changed issues with Claude Sonnet (`lib/classify.js`): type, how far an agent can get, plain summary, suggestion, difficulty and risks. Calls go through the account's own `ANTHROPIC_BASE_URL`, so Veil still applies.
+- Sorts new or changed issues with Claude Sonnet (`lib/classify.js`): type, how far an agent can get, plain summary, suggestion, difficulty and risks. Calls go through the account's own `ANTHROPIC_BASE_URL`, so Veil still applies. An issue an agent is already working on is not sorted again until its job is withdrawn.
 - After the ten-second undo window, Triage starts approved work as space opens up. Gemini Neon Orchestrator supervises each worker, resolves blockers, coordinates merge and deployment slots per repository, verifies outcomes and writes the rundown. It reports through `bin/triage`. The server starts a replacement, up to four supervisors in all, if it dies.
 - In orchestrator mode, explicit GitHub issue references in titles, bodies and synced comments group approved unfinished jobs in the same run. One worker gets all their briefs and opens one PR per repository. Later approvals can join an existing worker. Conflicting machine or model choices hold the group for coordination.
 - Settings can switch to one unsupervised thread per issue instead.
