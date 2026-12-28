@@ -363,7 +363,9 @@ function draw(fresh) {
     main.replaceChildren(h('div', { class: `decide${fresh ? ' view-enter' : ''}` },
       h('aside', { class: 'filters', 'aria-label': 'Filters' }),
       h('section', { class: 'list', 'aria-label': 'Issues' }),
-      h('article', { class: 'detail', 'aria-live': 'off' })));
+      h('article', { class: 'detail', 'aria-live': 'off' }),
+      // Narrow screens show the list or the panel, so ticking issues there needs a way across.
+      h('div', { class: 'picked-bar', hidden: true }, h('span', {}), h('button', { type: 'button', class: 'primary', onclick: readPicked }, 'Approve, put off or close'))));
     drawDetail();
   }
   drawFilters(); drawList();
@@ -416,6 +418,9 @@ function drawList() {
   });
   if (!kids.length) kids.push(h('p', { class: 'empty' }, !S.issues.length ? 'Reading your issues from GitHub.' : inView(view).length ? 'No issues match these filters.' : view === 'later' ? 'Nothing put off. Issues you mark Later wait here.' : 'Every open issue has a decision. New ones appear here within ten minutes.'));
   place(box, kids);
+  const bar = $('.picked-bar');
+  bar.hidden = !picked.size;
+  $('span', bar).textContent = `${picked.size} selected`;
   // Rows of issues that have gone. Fewer than this can wait: a returning issue takes its old row, brought up to date.
   if (rowOf.size > S.issues.length) {
     const known = new Set(S.issues.map((i) => i.id));
@@ -423,6 +428,12 @@ function drawList() {
   }
   // Not in the middle of a decision, which would offer the same issues again. It draws the list once more when it ends.
   if (panelBehind && !pendingIds.size) drawDetail();
+}
+
+function readPicked() {
+  $('.decide').classList.add('reading');
+  $('.detail').scrollTop = 0;
+  $('.detail .back')?.focus();
 }
 
 /* Rows and group headings are kept between draws, so focus, a half-made click and the scroll position survive a poll.
@@ -636,6 +647,7 @@ function drawDetail() {
   const i = S.issues.find((x) => x.id === current);
   if (!i) {
     lastDetailKey = null;
+    $('.decide').classList.remove('reading'); // nothing to read, and no way back from here on a narrow screen
     return box.replaceChildren(h('p', { class: 'empty' }, 'Choose an issue. Then: ', h('b', {}, 'J'), ' and ', h('b', {}, 'K'), ' move, ', h('b', {}, 'A'), ' approves, ', h('b', {}, 'L'), ' puts off, ', h('b', {}, 'X'), ' closes. Tick several to decide them together.'));
   }
   const animate = lastDetailKey !== i.id;
@@ -922,7 +934,8 @@ function drawBulk(box, ids, animate) {
 
   const wrap = h('div', { class: `bulk${animate ? ' detail-enter' : ''}` },
     h('h2', {}, `${ids.length} selected`),
-    h('p', { class: 'meta' }, h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
+    h('p', { class: 'meta' }, h('button', { class: 'back', type: 'button', onclick: () => $('.decide').classList.remove('reading') }, 'Back to list'),
+      h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
     h('section', { class: 'panel' },
       h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Triage starts workers as space opens up. Neon supervises each one. ' : ''}Up to ${S.settings.maxRunning} run at once, with ${S.settings.maxPerRepo} per project.`),
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
