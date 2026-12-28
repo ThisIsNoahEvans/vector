@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { nextStep, pickAccount } from '../lib/orchestrator.js';
@@ -49,7 +49,8 @@ test('a question reaches Grok once, is retried after a failure, and only an answ
   const got = []; let code = 500;
   const srv = http.createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; got.push([q.headers.authorization, JSON.parse(b)]); r.writeHead(code); r.end(); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r)); t.after(() => srv.close());
-  const tokenFile = join(mkdtempSync(join(tmpdir(), 'triage-')), 'token'); writeFileSync(tokenFile, 'secret\n');
+  const dir = mkdtempSync(join(tmpdir(), 'triage-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tokenFile = join(dir, 'token'); writeFileSync(tokenFile, 'secret\n');
   const notifier = createNotifier({ db, jobs, publicUrl: () => 'https://t.example', onChange() {}, url: `http://127.0.0.1:${srv.address().port}`, tokenFile });
   const grok = createGrok({ db, jobs, notifier });
   const tool = (name, args) => grok.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }).then((r) => r.result);

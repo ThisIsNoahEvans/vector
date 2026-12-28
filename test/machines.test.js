@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -151,7 +151,9 @@ test('sign-in, a forgotten session, a remote launch and an ended sign-in', async
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const base = `http://127.0.0.1:${srv.address().port}`;
-  const file = join(mkdtempSync(join(tmpdir(), 'triage-')), 'access.json');
+  const dir = mkdtempSync(join(tmpdir(), 'triage-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'access.json');
   const mcp = createMcp({ file });
   assert.equal(mcp.connected(), false);
   const url = new URL(await mcp.begin(base, 'http://127.0.0.1:1/t3/callback'));
