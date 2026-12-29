@@ -9,8 +9,8 @@ const dir = join(homedir(), '.cache', 'agentpcmonitor');
 await mkdir(dir, { recursive: true, mode: 0o700 });
 const file = join(dir, 'runners.json');
 while (true) {
-  const { runners } = await collectRunners();
-  await writeFile(file + '.tmp', JSON.stringify({ at: Date.now(), runners }), { mode: 0o600 });
+  const { runners, pools } = await collectRunners();
+  await writeFile(file + '.tmp', JSON.stringify({ at: Date.now(), runners, pool: pools.local }), { mode: 0o600 });
   await rename(file + '.tmp', file);
   await delay(10000);
 }

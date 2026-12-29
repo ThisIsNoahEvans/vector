@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expandHome } from '../env.js';
+import { readScale } from './runnerScale.js';
 import { runnerPeers } from './runnerPeers.js';
 import { queueDuBytes } from './duQueue.js';
 import { getLastProcScan, scanProcesses } from './procScan.js';
@@ -530,7 +531,9 @@ export async function collectRunners({ procScan = null, unitMap = null, active =
     })
   );
 
-  return summarizeRunners(runners, remoteReports());
+  const remote = remoteReports();
+  const pools = { local: await readScale(RUNNERS_ROOT), ...remote.pools };
+  return { ...summarizeRunners(runners, remote), pools };
 }
 
 export function summarizeRunners(local, { rows, unavailable }) {
