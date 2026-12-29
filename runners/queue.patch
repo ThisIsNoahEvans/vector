@@ -1,0 +1,38 @@
+--- autoscale.py
++++ autoscale.py
+@@ -3,3 +3,3 @@
+ 
+-Run every 20s by gh-runner-autoscale.timer. Uses only local state.
++Run every 20s by gh-runner-autoscale.timer. Reads cached GitHub queue demand.
+ `autoscale.py --may-run <runner>` is asked by run-loop.sh before each job: exit 75 means
+@@ -11,2 +11,8 @@
+ import json, os, shutil, subprocess, sys, time
++try:
++    from ci_queue import queued
++except ImportError:
++    def queued():
++        return 0
++
+ from pathlib import Path
+@@ -148,2 +154,3 @@
+         seen = {}
++    demand = queued()
+     working = busy()
+@@ -167,3 +174,3 @@
+             seen[r] = now
+-        elif now - seen[r] > IDLE_STOP_S or excess > 0:
++        elif (not demand and now - seen[r] > IDLE_STOP_S) or excess > 0:
+             if r not in busy():  # re-check just before stopping
+@@ -196,4 +203,5 @@
+ 
+-    if stopped and room and (near_full or stale):
+-        count = MAX_SCALE_UP_STEP if saturated else 1
++    backlog = demand > idle_count
++    if stopped and room and (near_full or stale or backlog):
++        count = MAX_SCALE_UP_STEP if saturated or backlog else 1
+         count = min(count, idle_allowed(mem - START_MARGIN_GB, stalled, young) - idle_count)
+@@ -204,3 +212,3 @@
+             print(
+-                f"started {r} (busy {len(working)}/{len(up)}, mem {mem:.1f}G, "
++                f"started {r} (queued {demand}, busy {len(working)}/{len(up)}, mem {mem:.1f}G, "
+                 f"load {load:.1f}, disk {disk:.0f}G, root {root_disk:.0f}G)"

@@ -1,0 +1,9 @@
+[Unit]
+Description=Sample self-hosted CI demand for Triage and runner autoscalers
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/issue-triage/ci-queue
+ExecStart=/usr/bin/python3 -B %h/dev/triage/runners/sample_queue.py
+TimeoutStartSec=35
+UMask=0077

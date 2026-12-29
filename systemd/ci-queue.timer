@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh self-hosted CI demand
+
+[Timer]
+OnActiveSec=2s
+OnUnitActiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

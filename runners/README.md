@@ -47,3 +47,13 @@ Then check two ticks, and what is held now:
     command cp -p $backup/autoscale.py $live/autoscale.py.new && command mv -f $live/autoscale.py.new $live/autoscale.py
 
 `triage_hold.py` can stay, as nothing else uses it. To drop the hold without touching the script, delete `launches.json`; Triage writes it again at its next launch.
+
+## Give queued CI first use of available space
+
+On ubuntu-pc the ci-queue timer samples GitHub every 30 seconds. The local app checks the count at dispatch. The server receives only its own eligible count and timestamp over SSH. Neither machine stops running agents or drops the memory reserved for recent starts. Each autoscaler keeps idle runners while demand exists and can start its usual maximum step when demand exceeds idle capacity, subject to all existing resource limits.
+
+This is a lower bound. The sampler refreshes the first two pages of repositories alternately, checks the five most recently pushed repositories, revisits active projects and rotates through older ones. It reads up to 20 runs per repository and the first 100 jobs of up to eight active runs per tick. Scheduled jobs and large bursts can take longer to appear. Both hosts can count the same shared job. The sampler uses at most 19 core requests per tick and skips sampling below 500 remaining. Cached job counts expire after 60 seconds. Both consumers ignore samples aged 90 seconds or more, reverting to local decisions.
+
+Run `python3 -B runners/test_queue.py` and `npm test`. On each runner host back up autoscale.py, apply `patch --fuzz=0 -o candidate.py autoscale.py < queue.patch` once, and run `python3 -B check_queue.py candidate.py` with simulate.py and ci_queue.py alongside the check script. Install ci_queue.py beside autoscale.py and atomically replace autoscale.py with the tested copy. Keep the original mode. No runner restart is needed.
+
+On ubuntu-pc set CI_QUEUE_PEER in ~/.config/issue-triage/ci-queue to the trusted SSH target used for the server. Install both ci-queue units from systemd/ under ~/.config/systemd/user/, reload the user daemon and enable --now ci-queue.timer. Verify the counts in the service journal and the age of /run/user/$UID/issue-triage/ci-queue.json on both hosts. To roll back, disable --now the timer and restore the backed-up autoscalers. Triage resumes its normal policy when the last sample expires.

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { run } from '../lib/run.js';
-import { createLaunchFile, recentLaunches, youngCiJobs } from '../lib/runners.js';
+import { createLaunchFile, queuedCi, recentLaunches, youngCiJobs } from '../lib/runners.js';
 
 const RUNNERS = join(import.meta.dirname, '../runners');
 function folder(t) {
@@ -116,4 +116,26 @@ test('the patch lowers burst runners for new agents, and changes nothing without
   assert.deepEqual(await allowed(), [8, 0, 0]);
   writeFileSync(join(dir, 'triage_hold.py'), 'held_gb = lambda: 3.75');
   assert.deepEqual(await allowed(), [4, 0, 0]);
+});
+
+test('queued CI defers only new local agents until cleared or stale', async t => {
+  const { capacity } = await import('../lib/machines.js');
+  const path = join(folder(t), 'queue');
+  let now = 100000;
+  const machine = { id: 'pc', local: true, reachable: true, readCiQueue: () => queuedCi(path, now) };
+  const jobs = [{ state: 'running', started_at: 0, pick: { env: 'pc' } }];
+  const room = () => capacity(machine, { jobs, now });
+  assert.ok(room().room);
+  writeFileSync(path, JSON.stringify({ at: 100, queued: 3 }));
+  assert.equal(room().running, 1);
+  assert.equal(room().room, 0);
+  assert.match(room().why, /CI/);
+  assert.ok(capacity({ ...machine, local: false }).room);
+  now += 90000;
+  assert.ok(room().room);
+  now -= 90000;
+  writeFileSync(path, JSON.stringify({ at: 100, queued: 0 }));
+  assert.ok(room().room);
+  writeFileSync(path, '{');
+  assert.ok(room().room);
 });
