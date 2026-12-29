@@ -1,3 +1,5 @@
+> This guide describes the standalone monitor and its legacy port and credentials. For the integrated product, use the [Vector guide](../README.md).
+
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
 # Agent PC Monitor
