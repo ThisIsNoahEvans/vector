@@ -326,3 +326,48 @@ test('conflicting pins, multiple workers and unverified or forbidden models stil
   assert.equal(blockedByMulti.joinThread, undefined);
   assert.match(blockedByMulti.waitFor, /multiple workers/);
 });
+
+test('health reports queued placements and stale linked workers with SQLite writes disabled', async t => {
+  const db = openDb(':memory:');
+  t.after(() => db.close());
+  const pc = { id: 'pc', os: 'linux', reachable: true, projects: new Map([['a/b', {}]]), accounts: [{ id: 'a' }] };
+  const calls = [];
+  const machines = {
+    localId: 'pc', all: () => [pc], get: () => pc, threadUrl: () => 'url',
+    refresh: () => calls.push('refresh'), start: () => calls.push('start'), send: () => calls.push('send'),
+    queue: () => calls.push('queue'), read() {
+      calls.push('read');
+      return { thread: { threadId: 'shared', providerInstanceId: 'a', model: 'current' } };
+    },
+  };
+  const jobs = createJobs({ db, machines, onChange: () => calls.push('change') });
+  const manager = createOrchestrator({ db, jobs, machines });
+  assert.deepEqual((await manager.command({ action: 'health' })).issues, []);
+  db.exec("INSERT INTO runs (state, tried, created_at) VALUES ('active', '[]', 0)");
+  function add(n, body, model, thread = null) {
+    const id = 'a/b#' + n;
+    db.prepare("INSERT INTO issues (id, repo, number, data, hash) VALUES (?, 'a/b', ?, ?, 'h')")
+      .run(id, n, JSON.stringify({ title: 'Fix', body, prs: [] }));
+    db.prepare('INSERT INTO jobs (issue_id, state, auto, created_at, run_id, pick, thread_id) VALUES (?, ?, 1, 0, 1, ?, ?)')
+      .run(id, thread ? 'running' : 'queued', model && JSON.stringify({ env: 'pc', account: 'a', model }), thread);
+  }
+  add(1, '', 'current');
+  add(2, '', 'old', 'shared');
+  add(3, 'See #2', 'current', 'shared');
+  add(4, 'See #2', null);
+  const before = jobs.all();
+  db.exec('PRAGMA query_only = ON');
+  const { issues } = await manager.command({ action: 'health' });
+  assert.equal(issues.find(r => r.job === 1).use.environmentId, 'pc');
+  const linked = issues.find(r => r.job === 4);
+  assert.deepEqual(linked.linkedJobs, [2, 3, 4]);
+  assert.match(linked.waitFor, /incompatible/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(jobs.all(), before);
+
+  db.exec('PRAGMA query_only = OFF');
+  const normal = await manager.command({ action: 'list' });
+  assert.equal(jobs.get(1).suggested.env, 'pc');
+  assert.equal(jobs.get(2).pick.model, 'current');
+  assert.equal(normal.issues.find(r => r.job === 4).joinThread, 'shared');
+});

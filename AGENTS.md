@@ -16,7 +16,7 @@ After merging to `main`, on `ubuntu-pc`:
 
 If `systemd/issue-triage.service` changed, copy it to `~/.config/systemd/user/` and run `systemctl --user daemon-reload` before the restart.
 
-Then check `systemctl --user is-active issue-triage` and `node bin/triage list`. Restarting does not stop running agents, but an issue in the `starting` state is sent back to the owner, so wait until none is.
+Then check `systemctl --user is-active issue-triage` and `node bin/triage health`. Restarting does not stop running agents, but an issue in the `starting` state is sent back to the owner, so wait until none is.
 
 ## Rules to keep
 
