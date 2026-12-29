@@ -1096,5 +1096,5 @@ html:has(dialog[open]) { overflow: hidden; }
   .vector-links a:first-child { font-size: 0; gap: 0; }
 }
 
-.vector-inspector .view-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vector-inspector .view-title { flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .vector-inspector .subnav { scrollbar-width: thin; }
