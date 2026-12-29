@@ -106,12 +106,17 @@ test('work that needs Windows goes there when it can', () => {
   assert.equal(wrong.ok, false);
   assert.match(wrong.reasons.join(), /requires Windows/);
 });
-test('MacBook Pro (2) is a backup even when idle, and takes work when the main Mac cannot', () => {
+test('only configured backups give way to the main machine when idle', (t) => {
+  const before = process.env.VECTOR_BACKUP_HOSTS;
+  t.after(() => { if (before === undefined) delete process.env.VECTOR_BACKUP_HOSTS; else process.env.VECTOR_BACKUP_HOSTS = before; });
   const main = machine({ id: 'main', label: 'MacBook Pro', os: 'macos', kind: 'laptop' });
   const spare = machine({ id: 'spare', label: 'My MacBook Pro (2)', os: 'macos', kind: 'laptop' });
   const list = [spare, main, machine({ id: 'pc' })];
   const jobs = [{ state: 'running', pick: { env: 'main' } }];
   const options = { jobs, needsOs: 'macos' };
+  delete process.env.VECTOR_BACKUP_HOSTS;
+  assert.equal(rank(list, options)[0].id, 'spare');
+  process.env.VECTOR_BACKUP_HOSTS = 'secondary, macbook pro (2)';
   assert.equal(rank(list, options)[0].id, 'main');
   assert.equal(rank(list, { ...options, limits: { main: 1 } })[0].id, 'spare');
   main.reachable = false;
