@@ -84,6 +84,8 @@ Before restarting an existing service check that no job is starting. Restarting 
 
 ### Network access
 
+After a production restart, run `systemctl --user is-active issue-triage` and `node bin/triage health` on the server. Expect an active service and a JSON report with the launcher, limits, machines and issues. An idle run can have an empty issue list. The health check reads current jobs and cached machine information without contacting workers, saving suggestions or reconciling linked jobs. Keep using `bin/triage list` for supervision.
+
 HOSTS is a comma-separated list of bind addresses. Keep 127.0.0.1 for the supervisor CLI. LAN clients need the key in `data/access-key`. Direct LAN traffic uses plain HTTP, so prefer a secure tunnel.
 
 `PROXIES` lists machines, such as a Cloudflare tunnel host, that may forward a public hostname. Their visitors need no key, so the proxy must do its own sign-in: anyone it lets through can approve issues. `/mcp` and `/hooks/answer` always need the Grok key.
