@@ -3,9 +3,9 @@ import { createInterface } from 'node:readline';
 import { checkHostUrl } from '../transport/companion.js';
 
 async function main() {
-  const key = process.env.APM_MCP_KEY?.trim();
-  if (!key) throw new Error('Set APM_MCP_KEY to a viewer or reset key');
-  const url = checkHostUrl(process.env.APM_MCP_HOST || 'http://127.0.0.1:3780') + '/mcp';
+  const key = (process.env.VECTOR_MCP_KEY || process.env.APM_MCP_KEY)?.trim();
+  if (!key) throw new Error('Set VECTOR_MCP_KEY to the key from Vector settings');
+  const url = checkHostUrl(process.env.VECTOR_URL || process.env.APM_MCP_HOST || (process.env.VECTOR_MCP_KEY ? 'http://127.0.0.1:4191' : 'http://127.0.0.1:3780')) + '/mcp';
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const write = message => process.stdout.write(JSON.stringify(message) + '\n');
   let version;
@@ -36,7 +36,7 @@ async function main() {
     } catch {
       if (message?.id !== undefined) write({
         jsonrpc: '2.0', id: message.id,
-        error: { code: -32000, message: 'Monitor unavailable. Check APM_MCP_HOST, TLS and APM_MCP_KEY.' },
+        error: { code: -32000, message: 'Check the MCP host, TLS and bearer key.' },
       });
     }
   }

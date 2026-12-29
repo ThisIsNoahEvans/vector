@@ -58,7 +58,8 @@ function overview() {
   return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId),
     history: history.map(({ ts, cpuPct, memPct }) => ({ ts, cpuPct, memPct })) };
 }
-const grok = createGrok({ db, jobs, notifier });
+if (process.env.NO_BACKGROUND !== '1') monitor.subscribeAlerts(notifier.record);
+const grok = createGrok({ db, jobs, notifier, overview, monitor: monitor.readTelemetry });
 let dispatchTimer;
 function dispatchSoon() {
   if (process.env.NO_BACKGROUND === '1' || dispatchTimer) return;
@@ -216,7 +217,7 @@ async function body(req) {
 const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Issue triage</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Issue triage</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
 
 async function fromGrok(req, path, send) {
-  if (req.method !== 'POST') return send(405, { error: 'Use POST' });
+  if (req.method !== 'POST') { return send(405, { error: 'Use POST' }); }
   if (!same(req.headers.authorization ?? '', `Bearer ${grokKey}`)) { await new Promise((r) => setTimeout(r, 1000)); return send(401, { error: 'Wrong or missing key' }); }
   try {
     const m = await body(req);

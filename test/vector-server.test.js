@@ -63,8 +63,52 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   assert.equal(desk.name, 'Desk');
   const key = readFileSync(join(dir, 'grok-key'), 'utf8').trim();
   const bot = { authorization: 'Bearer ' + key };
+  const rpc = (method, params) => request('/mcp', { jsonrpc: '2.0', id: 1, method, params }, bot).then((r) => r.json());
+  const list = (await rpc('tools/list', {})).result.tools.map((t) => t.name);
+  for (const name of ['overview', 'list_issues', 'answer', 'progress', 'list_machines', 'alerts', 'metric_history', 'github_runners']) assert.ok(list.includes(name), name);
+  for (const name of ['approve', 'redeem_limit_reset', 'close']) {
+    assert.ok(!list.includes(name));
+    assert.equal((await rpc('tools/call', { name })).error.code, -32602);
+  }
+  const machines = await rpc('tools/call', { name: 'list_machines' });
+  assert.ok(machines.result.content[0].text.includes(pcId));
+  assert.equal((await rpc('tools/call', { name: 'list_issues', arguments: { offset: -1 } })).error.code, -32602);
   assert.equal((await request('/api/approve', {}, bot)).status, 403);
   assert.equal((await request('/api/auth/pair', {}, bot)).status, 403);
   assert.equal((await request('/api/auth/companions/revoke', { id: pcId })).status, 200);
   assert.equal((await report()).status, 401);
+});
+
+import { createAttention } from '../lib/attention.js';
+import { openDb } from '../lib/db.js';
+import { createWorkTools } from '../lib/work-tools.js';
+
+test('alert outbox ignores historical and covered events and survives failed delivery and restart', async () => {
+  const db = openDb(':memory:');
+  const events = createAttention(db, 100);
+  const local = { key: 'disk:/', at: 102, category: 'storage', title: 'Low disk space', payload: 'private' };
+  const offline = { id: 'offline:1', pcId: 'c-1', at: 104, category: 'offline', title: 'Connection lost' };
+  events.record([local, { ...local, at: 99 }], [offline, { ...offline, id: 'duplicate', status: 'covered' }]);
+  await assert.rejects(events.flush(async () => { throw new Error('retry'); }));
+  const next = createAttention(db, 105);
+  const sent = [];
+  await next.flush(async (batch) => sent.push(batch));
+  events.record([local], [offline]);
+  await next.flush(async (batch) => sent.push(batch));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].events.map((e) => e.title), ['Low disk space', 'Connection lost']);
+  assert.doesNotMatch(JSON.stringify(sent), /private/);
+  db.close();
+});
+
+test('MCP searches synced issues and only exposes selected job fields', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO issues(id,repo,number,data,hash) VALUES('a/b#1','a/b',1,?,'h')").run(JSON.stringify({ title: 'Fix the leak', body: 'Steps', comments: ['internal'] }));
+  const work = createWorkTools(db, { live: () => [{ issue_id: 'a/b#1', id: 2, note: 'internal', state: 'running' }] });
+  assert.equal(work.list_issues({ repo: 'a/b', query: 'leak', queue: 'approved' }).issues.length, 1);
+  assert.equal(work.list_issues({ queue: 'review' }).total, 0);
+  const issue = work.issue_details({ issue: 'a/b#1' });
+  assert.equal(issue.job.state, 'running');
+  assert.doesNotMatch(JSON.stringify(issue), /internal/);
+  db.close();
 });

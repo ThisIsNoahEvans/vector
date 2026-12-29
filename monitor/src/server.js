@@ -184,9 +184,13 @@ if (historyEnabled) await metricsHistory.load().catch((err) => console.error('[h
 
 const forecastTracker = await createTracker();
 
+let onEvents;
+export function subscribeAlerts(fn) { onEvents = fn; }
+
 const notifier = await createNotifier({
   onAlerts(payload) {
     broadcastSse('alerts', payload);
+    onEvents?.(payload.alerts, []);
   },
 });
 
@@ -296,6 +300,7 @@ async function sampleOnce({ forceActive = false } = {}) {
       snapshot.forecasts = latestSnapshot?.forecasts ?? {};
     }
     latestSnapshot = snapshot;
+    if (snapshot.fleet?.agents?.alerts) onEvents?.([], snapshot.fleet.agents.alerts);
     recordLoad(snapshot);
     notifier.observe(snapshot).catch((err) => console.error('[alert error]', err.message));
 
@@ -577,6 +582,9 @@ export const mcpSources = {
   worktrees: collectWorktrees,
   alerts: async () => (await notifier.handle('GET', '/api/alerts'))[1],
 };
+
+// The combined endpoint never receives the separately privileged reset source.
+export const readTelemetry = (message) => dispatch(message, mcpSources);
 
 async function handleMcp(req, res) {
   if (req.apmIdentity?.via !== 'bearer') {
