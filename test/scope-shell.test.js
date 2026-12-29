@@ -6,7 +6,8 @@ const html = await fs.readFile(new URL('../src/public/index.html', import.meta.u
 const appSrc = await fs.readFile(new URL('../src/public/app.js', import.meta.url), 'utf8');
 
 /** Minimal DOM for the router: elements are plain objects with the attributes tabs.js touches. */
-function fakeDom() {
+function fakeDom(t) {
+  t.after(() => { for (const k of ['window', 'document', 'location', 'history', 'localStorage', 'CSS', 'CustomEvent', 'Event', 'requestAnimationFrame']) delete globalThis[k]; });
   const make = (attrs = {}) => {
     const el = {
       ...attrs,
@@ -65,9 +66,27 @@ function fakeDom() {
   return els;
 }
 
+test('the plain dashboard URL opens Overview even after a visit to Storage', async (t) => {
+  fakeDom(t);
+  location.hash = '';
+  localStorage.setItem('tab', 'storage');
+  localStorage.setItem('scope', 'local');
+  const tabs = await import('../src/public/tabs.js?plain');
+  tabs.configurePCs([{ id: 'local' }, { id: 'peer-0' }]);
+  assert.equal(tabs.getActiveTab(), 'overview');
+  assert.equal(location.hash, '#overview/local');
+});
+
+test('explicit Storage links still open the requested section', async (t) => {
+  fakeDom(t);
+  location.hash = '#storage/local/docker';
+  const tabs = await import('../src/public/tabs.js?storage');
+  assert.equal(tabs.getActiveTab(), 'storage');
+  assert.equal(tabs.getSub(), 'docker');
+});
+
 test('router scopes views to All PCs or one PC and keeps hub panels inert elsewhere', async (t) => {
-  const els = fakeDom();
-  t.after(() => { for (const k of ['window', 'document', 'location', 'history', 'localStorage', 'CSS', 'CustomEvent', 'Event', 'requestAnimationFrame']) delete globalThis[k]; });
+  const els = fakeDom(t);
   const tabs = await import('../src/public/tabs.js');
   assert.deepEqual(tabs.parseHash('#pcs'), { view: 'overview', scope: 'all' }, 'legacy All PCs links still work');
   assert.deepEqual(tabs.parseHash('#machine/local/runners'), { view: 'machine', scope: 'local', sub: 'runners' });

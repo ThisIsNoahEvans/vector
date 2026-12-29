@@ -1,4 +1,4 @@
-// View + scope router. Views: rail, bottom nav, URL hash (#view or #view/pcId), localStorage.
+// View + scope router. Views: rail, bottom nav, URL hash (#view or #view/pcId).
 // Scope: 'all' (combined fleet) or one PC id. The hub's rich panels ([data-host-only]) only
 // show while the hub itself ('local') is in scope, so local data and controls never appear
 // under another PC.
@@ -217,7 +217,6 @@ export function selectTab(name, { focus = false, persist = true, highlight = nul
   applyChrome();
 
   if (persist) {
-    store.set('tab', name);
     if (isMulti()) store.set('scope', getScope());
     if (getSub()) store.set(`sub:${name}`, getSub());
     writeHash(push);
@@ -359,7 +358,7 @@ window.addEventListener('hashchange', applyLocation);
 for (const view of Object.keys(SUBS)) requestedSub[view] = store.get(`sub:${view}`);
 const initial = parseHash(location.hash);
 if (initial?.sub) requestedSub[initial.view] = initial.sub;
-selectTab(initial?.view || store.get('tab') || 'overview', {
+selectTab(initial?.view || 'overview', {
   persist: false,
   scope: initial ? initial.scope : store.get('scope') || 'all',
 });
