@@ -52,6 +52,7 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
     req.end();
   });
   assert.equal(await gatewayGet('/api/state', 'https'), 404);
+  assert.equal(await gatewayGet('/vector-collector.zip', 'https'), 404);
   assert.equal(await gatewayGet('/api/companion/commands', 'http'), 403);
   assert.equal(await gatewayGet('/api/companion/commands', 'https'), 401);
   assert.equal(await gatewayGet('/mcp', 'https'), 405);
@@ -66,6 +67,7 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   await assert.rejects(pair({ dir: client, host, code: pairing.code }), /wrong, used or expired/);
   const identity = { authorization: 'Bearer ' + readConfig(client).token };
   assert.equal((await request('/api/state', undefined, identity)).status, 403);
+  assert.equal((await request('/vector-collector.zip', undefined, identity)).status, 403);
   const report = () => request('/api/companion/report', { pc: { hostname: 'worker', cpu: 32, threads: [] } }, identity);
   assert.equal((await report()).status, 200);
   let desk;

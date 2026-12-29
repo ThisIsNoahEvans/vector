@@ -175,7 +175,10 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
     const submit = h('button', { class: 'primary' }, 'Create pairing code');
     submit.setAttribute('type', 'submit');
     const problem = h('p', { class: 'warn', role: 'alert' });
-    dialog('Add a host', h('form', { onsubmit: async (event) => {
+    const download = fleet?.collectorAvailable
+      ? h('a', { href: '/vector-collector.zip', download: 'vector-collector.zip' }, 'Download collector ZIP')
+      : h('p', {}, 'On the other machine, use the Vector repository or the collector ZIP.');
+    dialog('Add a host', download, h('form', { onsubmit: async (event) => {
       event.preventDefault();
       if (!name.value.trim()) return name.focus();
       submit.disabled = true;
@@ -183,7 +186,7 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
         const { code, expiresAt } = await call('/api/auth/pair', { label: name.value.trim() });
         if (!$('#pairing').open) return;
         const url = fleet?.gateway || (location.protocol === 'https:' ? location.origin : 'https://your-vector-host');
-        dialog('Pair ' + name.value.trim(), h('p', {}, 'On the other machine, open the Vector folder with Node 24 installed and run'),
+        dialog('Pair ' + name.value.trim(), download, h('p', {}, 'On the other machine, open the Vector folder with Node 24 installed and run'),
           h('pre', {}, 'npm run collector -- ' + url),
           !fleet?.gateway && location.protocol !== 'https:' && h('p', { class: 'warn' }, 'Replace the URL with this hub’s HTTPS address. Localhost only works on the hub.'),
           h('p', {}, 'Enter this single-use code when prompted. It expires at ' + new Date(expiresAt).toLocaleTimeString() + '.'),

@@ -21,6 +21,7 @@ import { createChanges } from './lib/changes.js';
 import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+const collectorZip = join(ROOT, 'dist', 'vector-collector.zip');
 const DATA = process.env.DATA_DIR || join(ROOT, 'data');
 const PORT = Number(process.env.PORT || 4191);
 const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
@@ -62,7 +63,7 @@ if (!localId) process.env.VECTOR_NO_T3 = '1';
 const monitor = await import('./monitor/src/server.js');
 function overview() {
   const { snapshot, active, history } = monitor.currentSample();
-  return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId), gateway: gateway ? 'https://' + gateway : null,
+  return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId), collectorAvailable: existsSync(collectorZip), gateway: gateway ? 'https://' + gateway : null,
     history: history.map(({ ts, cpuPct, memPct }) => ({ ts, cpuPct, memPct })) };
 }
 if (process.env.NO_BACKGROUND !== '1') monitor.subscribeAlerts(notifier.record);
@@ -270,6 +271,11 @@ async function handle(req, res) {
     res.writeHead(303, { location: '/login' });
     return res.end();
   } else return send(401, { error: 'Sign in first' });
+
+  if (path === '/vector-collector.zip' && req.method === 'GET' && existsSync(collectorZip)) {
+    res.setHeader('content-disposition', 'attachment; filename="vector-collector.zip"');
+    return sendStatic(req, res, collectorZip, 'application/zip');
+  }
 
   if (path === '/t3/connect' && req.method === 'GET') {
     // T3 only sends sign-ins back to a localhost address. From another device that page will not load, and its address is pasted into Settings.

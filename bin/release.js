@@ -21,13 +21,15 @@ if (unsafe.length) throw new Error('Review possible private material in ' + [...
 if (git('status', '--porcelain', '--untracked-files=no')) throw new Error('Commit tracked changes before building a release.');
 const out = resolve(root, 'dist');
 mkdirSync(out, { recursive: true });
-for (const [name, paths] of [
-  ['vector', []],
-  ['vector-collector', ['package.json', 'bin/collector.js', 'bin/service.js', 'monitor/package.json',
-    'monitor/src/collectors', 'monitor/src/actions', 'monitor/src/transport', 'monitor/src/fleet',
-    'monitor/src/env.js', 'monitor/src/notify', 'monitor/src/forecast', 'monitor/src/history', 'monitor/LICENSE', 'README.md']],
-]) {
-  const file = resolve(out, name + '.zip');
-  git('archive', '--format=zip', '--prefix=' + name + '/', '--output=' + file, 'HEAD', ...paths);
-  console.log(file);
-}
+const collector = resolve(out, 'vector-collector.zip');
+git('archive', '--format=zip', '--prefix=vector-collector/', '--add-file=docs/collector/README.md',
+  '--output=' + collector, 'HEAD', 'package.json', 'bin/collector.js', 'bin/service.js', 'monitor/package.json',
+  'monitor/src/collectors', 'monitor/src/actions', 'monitor/src/transport', 'monitor/src/fleet',
+  'monitor/src/env.js', 'monitor/src/notify', 'monitor/src/forecast', 'monitor/src/history', 'monitor/LICENSE');
+console.log(collector);
+
+// Include the matching client in the hub so owners can hand it out during pairing.
+const hub = resolve(out, 'vector.zip');
+git('archive', '--format=zip', '--prefix=vector/dist/', '--add-file=dist/vector-collector.zip',
+  '--prefix=vector/', '--output=' + hub, 'HEAD');
+console.log(hub);

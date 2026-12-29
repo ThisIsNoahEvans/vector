@@ -24,7 +24,7 @@ Open [Vector on this computer](http://127.0.0.1:4191). The first run creates a p
 ## Add another machine
 
 1. Give the hub a reachable HTTPS address. The [gateway guide](docs/network.md) shows how to expose only the collector and bot routes. The remote PC needs no incoming port.
-2. In **Hosts → Add host**, enter a name and create a single-use code. It expires after ten minutes.
+2. In **Hosts → Add host**, download the collector ZIP, then enter a name and create a single-use code. If you cloned the source, run `npm run release` first to enable the download. It expires after ten minutes.
 3. On Linux, macOS or Windows, install Node.js 24 with npm. Unzip `vector-collector.zip` or use the full repository. In that folder run `npm run collector` as the person running T3. Enter the HTTPS URL and code when prompted.
 4. Leave the collector running. It reports about every ten seconds, reconnects after sleep and remembers its pairing. Run `npm run collector` again after a restart. To pair to a different hub, use `npm run collector -- https://your-hub.example.org`.
 
