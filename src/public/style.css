@@ -534,6 +534,15 @@ body:not([data-view="overview"], [data-sub="now"]) :is(.host-detail, .fleet-slot
 .ov-busy-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 7px 0; }
 .ov-busy-item span { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .runner-host { grid-column: 1 / -1; margin: 8px 0 4px; font-size: inherit; }
+.ci-queue { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ci-queue h3 { margin: 0 0 6px; font-size: inherit; }
+.ci-pool, .ci-runs a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 5px 0; overflow-wrap: anywhere; }
+.ci-pool strong { margin-right: auto; }
+.ci-pool span { flex-basis: 100%; }
+.ci-pool span, .ci-pool small, .ci-queue p, .ci-runs a span { font-size: .93rem; color: var(--muted); }
+.ci-queue p { margin: 6px 0 0; }
+.ci-wait { color: var(--warn); }
+.ci-runs a { justify-content: space-between; color: var(--accent); }
 .runner-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 4px; }
 .rm-cell { display: flex; align-items: center; gap: 7px; min-height: var(--control); padding: 0 8px; border-radius: 6px; }
 .rm-cell:hover { background: var(--surface-2); }

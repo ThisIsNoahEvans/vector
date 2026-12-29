@@ -29,3 +29,22 @@ test('queue information expires with its peer', async () => {
   assert.deepEqual(Object.values(poll(101).pools), [pool]);
   assert.deepEqual(poll(40000).pools, {});
 });
+
+import { queuePanel, standbyReason } from '../src/public/runnerQueue.js';
+
+test('show shared runs once, keep pool counts separate and expire stale data', () => {
+  const runners = [{ state: 'standby', scopeKind: 'org', repo: 'example' }, { pcId: 'other', host: '<peer>' }];
+  const pool = { queue: { at: 100, queued: 4 }, decision: { at: 100, reason: 'Load <test>' },
+    runs: [{ at: 100, id: 42, repo: 'demo', pc: 4, server: 4 }] };
+  const pools = { local: pool, other: pool };
+  const html = queuePanel(runners, pools, true, 120000);
+  assert.equal(html.match(/4 waiting/g).length, 2);
+  assert.equal(html.match(/actions\/runs\/42/g).length, 1);
+  assert.match(html, /Load &lt;test&gt;/);
+  assert.match(html, /&lt;peer&gt;/);
+  assert.doesNotMatch(html, /8 waiting/);
+  assert.match(standbyReason(pool, 160000), /out of date/);
+  assert.doesNotMatch(queuePanel(runners, pools, true, 190000), /4 waiting|href=/);
+  assert.match(queuePanel(runners, {}), /Queue unavailable/);
+  assert.doesNotMatch(queuePanel(runners.slice(1), pools, true, 110000), /demo/);
+});

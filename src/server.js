@@ -427,6 +427,7 @@ const STATIC_FILES = new Map([
   ['/history.js', path.join(PUBLIC_DIR, 'history.js')],
   ['/forecast.js', path.join(PUBLIC_DIR, 'forecast.js')],
   ['/actions.js', path.join(PUBLIC_DIR, 'actions.js')],
+  ['/runnerQueue.js', path.join(PUBLIC_DIR, 'runnerQueue.js')],
   ['/usage.js', path.join(PUBLIC_DIR, 'usage.js')],
   ['/tabs.js', path.join(PUBLIC_DIR, 'tabs.js')],
   ['/customize.js', path.join(PUBLIC_DIR, 'customize.js')],
