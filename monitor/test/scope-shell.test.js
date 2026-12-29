@@ -173,3 +173,23 @@ test('every section has a visibility rule and at least one panel', async () => {
     assert.match(src, new RegExp(`data-in="${id}"|'data-in', '${id}'|section: '${id}'|'${id}'[,\\s]`), `${id} has no panel`);
   }
 });
+
+test('Vector keeps its own route and working forms when a late sample arrives', async t => {
+  const els = fakeDom(t);
+  const work = els.panels[0];
+  const ids = els.ids;
+  ids.telemetry = { ...document.body, querySelectorAll: () => els.panels.slice(1) };
+  location.hash = '#host/peer-0';
+  const tabs = await import('../src/public/tabs.js?vector');
+  tabs.configurePCs([{ id: 'local' }, { id: 'peer-0' }]);
+  assert.equal(tabs.getScope(), 'peer-0');
+  assert.equal(location.hash, '#host/peer-0');
+  assert.equal(work.classList.contains('hidden'), false);
+  tabs.selectTab('storage');
+  assert.equal(location.hash, '#storage/peer-0');
+  ids.telemetry.hidden = true;
+  location.hash = '#decide';
+  tabs.configurePCs([{ id: 'local' }]);
+  assert.equal(location.hash, '#decide');
+  assert.equal(tabs.isMonitoring(), false);
+});

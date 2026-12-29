@@ -177,7 +177,8 @@ async function enable() {
   try {
     if ((await Notification.requestPermission()) !== 'granted') return;
     const { publicKey } = await (await fetch('/api/push/key')).json();
-    registration = await navigator.serviceWorker.ready;
+    registration ||= await navigator.serviceWorker.register(new URL('./sw.js', import.meta.url));
+    if (!registration.active) throw new Error('Notifications are starting. Try again in a moment.');
     subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
     await sync();
   } catch (err) {
@@ -339,7 +340,7 @@ async function init() {
       else if (e.data?.type === 'alerts-changed') refresh();
     });
     try {
-      registration = await navigator.serviceWorker.register('./sw.js');
+      registration = await navigator.serviceWorker.register(new URL('./sw.js', import.meta.url));
       if (supported && Notification.permission === 'granted') {
         subscription = await registration.pushManager.getSubscription();
         if (subscription) await sync();
@@ -359,4 +360,4 @@ window.addEventListener('apm:alerts', (e) => {
   if (readingHistory()) markSeen();
   renderHistory();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.getElementById('telemetry')?.hidden) refresh(); });

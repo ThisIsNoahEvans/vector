@@ -1,3 +1,4 @@
+import { scheduleSection, isMonitoring, getActiveTab } from './tabs.js';
 // Sortable, searchable Project Usage view + optional Overview usage widget.
 import { esc, fmtClock, fmtTokens, setHtml, sortHead } from './fmt.js';
 
@@ -107,6 +108,5 @@ async function load() {
   } catch {}
 }
 
-load();
-setInterval(() => { if (!document.hidden) load(); }, 60_000);
-setTimeout(load, 8_000);
+scheduleSection(load, 60_000, (tab, sub, host) => host === 'local' && (tab === 'overview' || sub === 'projects'));
+setTimeout(() => { if (isMonitoring() && ['overview', 'ai'].includes(getActiveTab())) load(); }, 8_000);

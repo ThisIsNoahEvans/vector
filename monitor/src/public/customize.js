@@ -299,6 +299,7 @@ cmdInput?.addEventListener('keydown', (e) => {
 /* ---------- Global Keyboard Shortcuts ---------- */
 
 document.addEventListener('keydown', (e) => {
+  if (document.getElementById('telemetry')?.hidden) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (cmdDlg?.open) cmdDlg.close();
