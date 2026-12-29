@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, setSettings } from '../lib/db.js';
+import { createMachines } from '../lib/machines.js';
+import { NUDGE } from '../lib/prompt.js';
 import { createJobs } from '../lib/jobs.js';
 
 // A stand-in for GitHub's command line tool, for which every issue is open.
@@ -109,3 +111,50 @@ for (const outcome of ['success', 'timeout']) {
     assert.deepEqual(states(), [outcome === 'success' ? 'running' : 'needs_you', 'running']);
   });
 }
+
+function idleWorker(t) {
+  const { machines, jobs } = setup(t, [{ env: 'pc' }]);
+  jobs.set(1, { state: 'waiting', thread_id: 'worker', idle_since: 0 });
+  const worker = { status: 'completed', answer: null };
+  machines.read = async () => ({ thread: { status: worker.status } });
+  machines.send = async (env, threadId, message) => {
+    worker.answer = { env, threadId, message };
+  };
+  return { machines, jobs, worker };
+}
+
+test('a question arriving after the idle read stays open until the owner replies', async t => {
+  const { machines, jobs, worker } = idleWorker(t);
+  const calls = [];
+  machines.queue = createMachines({ localId: 'pc', mcp: {
+    async call(name, args) {
+      worker.status = 'waiting';
+      calls.push({ name, ...args });
+      return { delivery: 'queued' };
+    },
+  } }).queue;
+  await jobs.supervise();
+  assert.deepEqual(calls, [{ name: 't3_thread_send', threadId: 'worker', message: NUDGE, mode: 'queue' }]);
+  assert.equal(jobs.get(1).nudges, 1);
+  await jobs.supervise();
+  assert.equal(jobs.get(1).state, 'needs_you');
+  assert.equal(worker.answer, null);
+  await jobs.act(1, 'send', 'Use green');
+  assert.deepEqual(worker.answer, { env: 'pc', threadId: 'worker', message: 'Use green' });
+  assert.equal(jobs.get(1).nudges, 0);
+});
+
+test('an unavailable queue leaves the reminder due without falling back to send', async t => {
+  const { machines, jobs, worker } = idleWorker(t);
+  machines.queue = async () => { throw new Error('disconnected'); };
+  await jobs.supervise();
+  assert.equal(worker.answer, null);
+  assert.equal(jobs.get(1).nudges, 0);
+  assert.equal(jobs.get(1).idle_since, 0);
+  const queued = [];
+  machines.queue = async (...args) => queued.push(args);
+  await jobs.supervise();
+  assert.deepEqual(queued, [['pc', 'worker', NUDGE]]);
+  assert.equal(jobs.get(1).nudges, 1);
+  assert.equal(jobs.get(1).idle_since, null);
+});
