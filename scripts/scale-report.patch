@@ -17,7 +17,7 @@
 +    reasons = []
 +    if stopped:
 +        if not (near_full or stale or backlog):
-+            reasons.append(f"{idle_count} idle runners cover current demand")
++            reasons.append(f"{idle_count} idle runners available")
 +        else:
 +            if load >= MAX_LOAD:
 +                reasons.append(f"Load {load:.1f} (limit {MAX_LOAD:g})")
