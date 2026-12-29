@@ -1,3 +1,4 @@
+import './lib/environment.js';
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -110,7 +111,7 @@ const row = (id) => {
 function state() {
   const { issues, jobs: list } = listWork(db, jobs.all());
   const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
-  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
+  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: gateway ? 'https://' + gateway : publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
     machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id, list) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
@@ -224,6 +225,7 @@ const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" conten
 async function fromGrok(req, path, send) {
   if (req.method !== 'POST') return send(405, { error: 'Use POST' });
   if (!same(req.headers.authorization ?? '', `Bearer ${grokKey}`)) { await new Promise((r) => setTimeout(r, 1000)); return send(401, { error: 'Wrong or missing key' }); }
+  if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') return send(415, { error: 'Send JSON' });
   try {
     const m = await body(req);
     if (path === '/hooks/answer') return send(200, await grok.answer(m));
@@ -305,7 +307,10 @@ async function handle(req, res) {
 for (const host of HOSTS) {
   http.createServer((req, res) => handle(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }))
     .on('error', (e) => { console.error(`${host}: ${e.message}`); if (host === '127.0.0.1') process.exit(1); }) // the LAN address may change; keep serving this PC
-    .listen(PORT, host, () => console.log(`http://${host}:${PORT}`));
+    .listen(PORT, host, () => {
+      if (host === '127.0.0.1') writeFileSync(join(DATA, 'hub-port'), String(PORT), { mode: 0o600 });
+      console.log(`http://${host}:${PORT}`);
+    });
 }
 
 const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };

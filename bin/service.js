@@ -14,7 +14,7 @@ function install() {
   if (!['hub', 'collector'].includes(mode) || (option && option !== '--print')) throw new Error(usage);
   if (/[\r\n]/.test(root)) throw new Error('Move Vector to a path without line breaks.');
   const name = 'vector-' + mode + '.service';
-  const command = mode === 'hub' ? '--env-file-if-exists=.env server.js' : 'bin/collector.js';
+  const command = mode === 'hub' ? 'server.js' : 'bin/collector.js';
   const unit = `# Managed by Vector
 [Unit]
 Description=Vector ${mode}
