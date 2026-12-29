@@ -1,3 +1,4 @@
+import { queuePanel, standbyReason } from './runnerQueue.js';
 // Agent PC Monitor — Core telemetry engine, SSE stream, views & interactive inspectors.
 import { actionsEnabled, confirmDialog, invokeAction, onActionsReady, restartRunner, stopProcess, toast } from './actions.js';
 import { bindSparkHover, sparkShell, updateSpark } from './charts.js';
@@ -640,7 +641,7 @@ function renderRunners(rd, force = false) {
         const short = r.name.replace(/^.*-(\d+)$/, '#$1');
         return hostHeading(r, i, runners) + `<button type="button" class="rm-cell ${st}" data-runner="${esc(r.name)}" data-k="rm-${esc(r.name)}" title="${esc(`${r.name} · ${st}${r.currentJob ? `: ${r.currentJob}` : ''}`)}"><i></i>${esc(short)}</button>`;
       }).join('')}</div>`;
-      setHtml(ovEl, busyHtml + matrix);
+      setHtml(ovEl, queuePanel(runners, rd.pools) + busyHtml + matrix);
     }
   }
 
@@ -654,7 +655,7 @@ function renderRunners(rd, force = false) {
     for (const a of otherAlerts.slice(0, 2)) {
       banners.push(`<div class="banner ${a.severity === 'error' ? 'bad' : 'warn'}">${esc(a.message)}</div>`);
     }
-    setHtml($('runners-alerts'), banners.join(''));
+    setHtml($('runners-alerts'), queuePanel(runners, rd.pools, true) + banners.join(''));
 
     const issueCount = runners.filter(runnerIssue).length;
     const issBtn = document.querySelector('#runners-filter button[data-f="issues"]');
@@ -1096,6 +1097,7 @@ function inspectRunner(name) {
       <div class="kv"><span>Service</span><b class="mono small">${esc(r.service.unit || r.service.activeState)}</b></div>
       <div class="kv"><span>Recent failures</span><b class="num">${r.recentFailures || 0}</b></div>
     </div>
+    ${st === 'standby' ? `<div class="cust-section"><h3>Why on standby</h3><p>${esc(standbyReason(snap.runners.pools?.[r.pcId || 'local']))}</p></div>` : ''}
     ${r.currentJob ? `<div class="cust-section"><h3>Current job</h3><div class="code-box">${esc(r.currentJob)}</div></div>` : ''}
     ${r.lastJob ? `<div class="cust-section"><h3>Last job</h3><div class="code-box">${esc(r.lastJob.name)} (${esc(r.lastJob.result || '?')} · ${ago(r.lastJob.finishedAt)})</div></div>` : ''}
     ${r.lastJournalError ? `<div class="cust-section"><h3>Last error</h3><div class="banner bad">${esc(r.lastJournalError)}</div></div>` : ''}

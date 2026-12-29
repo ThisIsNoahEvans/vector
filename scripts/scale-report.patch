@@ -1,0 +1,43 @@
+--- autoscale.py
++++ autoscale.py
+@@ -203,7 +203,9 @@
+ 
+     backlog = demand > idle_count
++    requested = 0
+     if stopped and room and (near_full or stale or backlog):
+         count = MAX_SCALE_UP_STEP if saturated or backlog else 1
+         count = min(count, idle_allowed(mem - START_MARGIN_GB, stalled, young) - idle_count)
++        requested = max(0, count)
+         candidates = stale + [r for r in stopped if r not in stale]
+         for r in candidates[:max(0, count)]:
+@@ -217,4 +219,30 @@
+     STATE.write_text(json.dumps(seen))
+ 
++    # Report the decision just made. Never let dashboard I/O affect scaling.
++    reasons = []
++    if stopped:
++        if not (near_full or stale or backlog):
++            reasons.append(f"{idle_count} idle runners available")
++        else:
++            if load >= MAX_LOAD:
++                reasons.append(f"Load {load:.1f} (limit {MAX_LOAD:g})")
++            if disk < MIN_DISK_GB:
++                reasons.append(f"Runner disk {disk:.1f} GiB free (need {MIN_DISK_GB:g})")
++            if root_disk < MIN_ROOT_DISK_GB:
++                reasons.append(f"Root disk {root_disk:.1f} GiB free (need {MIN_ROOT_DISK_GB:g})")
++            if stalled >= MAX_STALL:
++                reasons.append(f"Memory stalls {stalled:.1f}% (limit {MAX_STALL:g}%)")
++            elif room and not requested:
++                reasons.append(f"Memory reserve limits starts ({mem:.1f} GiB available)")
++            if requested:
++                reasons.append(f"Requested {requested} more this cycle")
++    try:
++        report = ROOT / ".scale-report.json"
++        temp = report.with_suffix(".tmp")
++        temp.write_text(json.dumps({"at": int(now), "reason": " · ".join(reasons)}))
++        temp.replace(report)
++    except OSError:
++        pass
++
+ 
+ if __name__ == "__main__":

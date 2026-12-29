@@ -206,3 +206,9 @@ npm test
 ## License
 
 [MIT](LICENSE)
+
+### CI queue and standby decisions
+
+Overview and Machine → Runners show each host’s eligible jobs. A shared job can appear in both counts. The hub links to waiting workflow runs using the Triage sampler’s local index. Counts are samples, with a 90-second expiry. A runner’s standby explanation comes from the host’s last autoscaler cycle and expires after 60 seconds. The monitor makes no extra GitHub calls.
+
+On each host using Triage’s queue-aware autoscaler, back up ~/actions-runner/autoscale.py and apply scripts/scale-report.patch with `patch --fuzz=0 -o candidate.py autoscale.py < /path/to/scale-report.patch`. Run the Triage runners/check_queue.py simulation against the candidate before replacing the original atomically with the same mode. The next autoscaler tick writes .scale-report.json next to the script. Update the runner reporter on peers along with its collector dependencies and restart it. Missing reports leave the runner controls and service status usable.
