@@ -38,7 +38,7 @@ export function createFleet(config = '', read = readPC) {
   let samplingLocal = false;
   let inFlight = 0;
 
-  return (snapshot, active, now = Date.now()) => {
+  return (snapshot, active = true, now = Date.now()) => {
     if (active && !samplingLocal && now >= nextLocal) {
       nextLocal = now + 15000;
       samplingLocal = true;
@@ -58,8 +58,11 @@ export function createFleet(config = '', read = readPC) {
       gpu: details?.gpu ?? (snapshot.hardware?.gpu?.available ? [snapshot.hardware.gpu] : null),
       limits: snapshot.limits ?? null, usage: snapshot.usage ?? null,
     };
+    // Oldest due first so earlier entries can't take every slot on idle ticks.
+    const due = active ? peers.filter(p => !p.busy && now >= p.next)
+      .sort((a, b) => a.next - b.next).slice(0, 4 - inFlight) : [];
     return [local, ...peers.map(p => {
-      if (active && inFlight < 4 && !p.busy && now >= p.next) {
+      if (due.includes(p)) {
         p.busy = true;
         inFlight++;
         p.next = now + 15000;

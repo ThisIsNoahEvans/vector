@@ -2,7 +2,7 @@
 
 The fleet always includes the hub as `local`. Existing `APM_SSH_PCS` configurations continue to work. SSH IDs now derive from the exact destination or SSH alias, so reordering or inserting entries leaves existing IDs intact. Migrate any saved `peer-N` selection by resolving its old position against the old configuration. Renaming an alias creates a new ID. Paired companions should use their pairing IDs.
 
-The hub uses its receipt time for SSH reports. Each peer starts as `connecting`, changes to `online` after a successful sample and becomes `offline` after a failed attempt. An otherwise online sample over 30 seconds old is `stale`. Failed refreshes retain the last report and its original `seen` timestamp. Use online samples for live totals. The hub starts at most four SSH reads concurrently and retries each target about every 15 seconds on active ticks. Each connection has a nine-second deadline.
+The hub uses its receipt time for SSH reports. Each peer starts as `connecting`, changes to `online` after a successful sample and becomes `offline` after a failed attempt. An otherwise online sample over 30 seconds old is `stale`. Failed refreshes retain the last report and its original `seen` timestamp. Use online samples for live totals. The hub starts at most four SSH reads concurrently and checks for due targets on every tick, including idle ticks. Reads for one target are at least 15 seconds apart. The longest-overdue target goes first. Each connection has a nine-second deadline.
 
 ## SSH migration
 
