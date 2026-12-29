@@ -581,8 +581,11 @@ async function decide(ids, path, body, done, undo, ui = {}) {
       const failedSet = new Set(failed.map((f) => f.id));
       const succeeded = ids.filter((id) => !failedSet.has(id));
       const good = succeeded.length;
-      if (failed.length) toast(`${good ? `${good} ${done}. ` : ''}${failed.length} failed: ${failed[0].error}`, { error: true });
-      else toast(`${ids.length === 1 ? 'Issue' : `${ids.length} issues`} ${done}`, undo && (() => undo(succeeded)));
+      const undoSucceeded = undo && (() => undo(succeeded));
+      if (failed.length) toast(`${good ? `${good} ${done}. ` : ''}${failed.length} failed: ${failed[0].error}`, {
+        error: true, undo: good > 0 && ui.undoPartial && undoSucceeded,
+      });
+      else toast(`${ids.length === 1 ? 'Issue' : `${ids.length} issues`} ${done}`, undoSucceeded);
       if (good) {
         const left = order.filter((id) => !succeeded.includes(id));
         picked.clear();
@@ -613,10 +616,11 @@ const approve = (ids, pick, note, ui) => decide(ids, '/api/approve', { pick, not
   toast(live.length === ids.length ? 'Approval withdrawn' : 'Some agents had already started. Stop them in T3.');
 }, { busyText: ids.length > 1 ? `Approving ${ids.length}…` : 'Approving…', ...ui });
 
-const later = (ids, on = true, ui) => decide(ids, '/api/later', { later: on }, on ? 'put off' : 'moved back to Decide', async () => {
-  await call('/api/later', { ids, later: !on });
-  await refresh(true);
-}, { busyText: on ? 'Moving…' : 'Restoring…', ...ui });
+const later = (ids, on = true, ui) => decide(ids, '/api/later', { later: on }, on ? 'put off' : 'moved back to Decide', async (moved) => {
+  const failed = await sendAll('/api/later', moved, { later: !on });
+  await refresh(true).catch(() => {}); // the next poll reconciles state if this refresh fails
+  if (failed.length) throw new Error(`${moved.length - failed.length} restored. ${failed.length} failed: ${failed[0].id}: ${failed[0].error}`);
+}, { busyText: on ? 'Moving…' : 'Restoring…', ...ui, undoPartial: true });
 
 const close = (ids, body, ui) => decide(ids, '/api/close', body, 'closed', async (closed) => {
   const failed = await sendAll('/api/reopen', closed);
