@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 
+from workloads import classify
 from ci_queue import PATH, publish
 
 ORG = "DevonportHighSchoolForBoys"
@@ -43,8 +44,8 @@ def sample(state, now, fetch=api):
     tick = state["tick"]
     state["tick"] += 1
     active = state["active"]
-    targets = list(dict.fromkeys(names[:5] + rotate(list(active), tick * 3, 3)
-                                 + rotate(names[5:], tick * 2, 2)))
+    targets = list(dict.fromkeys(names[:3] + rotate(list(active), tick * 2, 2)
+                                 + rotate(names[3:], tick, 1)))
     with ThreadPoolExecutor(5) as pool:
         responses = pool.map(fetch, [f"repos/{ORG}/{name}/actions/runs?per_page=20&exclude_pull_requests=true"
                                      for name in targets])
@@ -58,16 +59,22 @@ def sample(state, now, fetch=api):
             else:
                 active.pop(name, None)
         runs = [(name, run) for name, ids in active.items() for run in ids]
-        batch = rotate(runs, tick * 8, 8)
+        batch = rotate(runs, tick * 5, 5)
         results = pool.map(fetch, [f"repos/{ORG}/{name}/actions/runs/{run}/jobs?per_page=100"
                                    for name, run in batch])
         cache = state["counts"]
         for (_, run), result in zip(batch, results):
             if result is not None:
-                cache[str(run)] = [now, [sum(eligible(j, h) for j in result["jobs"]) for h in HOSTS]]
+                groups = [[classify(j) for j in result["jobs"] if eligible(j, h)] for h in HOSTS]
+                cache[str(run)] = [now, [len(g) for g in groups],
+                                   [g.count("heavy") for g in groups], [g.count("light") for g in groups]]
     state["counts"] = {str(run): cache[str(run)] for _, run in runs
                        if str(run) in cache and 0 <= now - cache[str(run)][0] < 60}
-    return [sum(counts[i] for _, counts in state["counts"].values()) for i in range(2)]
+    def totals(index):
+        return [sum(row[index][i] for row in state["counts"].values() if len(row) > index)
+                for i in range(2)]
+    state["heavy"], state["light"] = totals(2), totals(3)
+    return totals(1)
 
 
 def main():
@@ -83,14 +90,14 @@ def main():
     counts = sample(state, now)
     if counts is None:
         return
-    publish(counts[0], now)
+    publish(counts[0], now, heavy=state["heavy"][0], light=state["light"][0])
     tmp = STATE.with_suffix(".tmp")
     tmp.write_text(json.dumps(state))
     tmp.replace(STATE)
     print(f"Queued self-hosted jobs eligible on Ubuntu PC {counts[0]}, server {counts[1]}", flush=True)
     subprocess.run(["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=4",
                     os.environ["CI_QUEUE_PEER"], "python3", "actions-runner/ci_queue.py",
-                    str(counts[1]), str(now)], timeout=8, check=True)
+                    str(counts[1]), str(now), str(state["heavy"][1]), str(state["light"][1])], timeout=8, check=True)
 
 
 if __name__ == "__main__":

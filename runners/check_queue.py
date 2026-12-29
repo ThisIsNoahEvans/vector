@@ -15,6 +15,7 @@ def verify(script, root):
     m.os.getloadavg = lambda: (1, 1, 1)
     if hasattr(m, "runner_memory"):
         m.runner_memory.budget = lambda: (1, 14)
+    m.mix = lambda: (0, 0)
     m.queued = lambda: 0
     assert not tick(m, case, 0)[0]
     m.queued = lambda: 10
@@ -31,6 +32,12 @@ def verify(script, root):
             m.runner_memory.budget = lambda: (limit - 3, limit)
             assert len(tick(m, case, 0)[0]) == 1
             assert not tick(m, dict(case, young=2), 0)[0]
+            if hasattr(m, "capacity"):
+                m.mix = lambda: (2, 0)
+                assert not tick(m, case, 0)[0]
+                assert "Reserving 2 GiB" in (root / ".scale-report.json").read_text()
+                m.mix = lambda: (0, 4)
+                assert len(tick(m, case, 0)[0]) == 1
         m.runner_memory.budget = lambda: None
         assert not tick(m, case, 0)[0]
         m.runner_memory.budget = lambda: (1, 14)

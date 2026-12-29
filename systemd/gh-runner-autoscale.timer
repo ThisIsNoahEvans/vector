@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub runner demand every 10 seconds
+
+[Timer]
+OnStartupSec=2min
+OnActiveSec=5s
+OnUnitActiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
