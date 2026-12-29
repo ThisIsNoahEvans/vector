@@ -1,0 +1,58 @@
+--- autoscale.py
++++ autoscale.py
+@@ -10,4 +10,5 @@
+ """
+ import json, os, shutil, subprocess, sys, time
++import runner_memory
+ try:
+     from ci_queue import queued
+@@ -139,6 +140,14 @@
+
+
++def slice_slots(sample, young):
++    return runner_memory.slots(sample, min(young * YOUNG_JOB_GB, YOUNG_MAX_GB), JOB_GB)
++
++
+ def may_run(name):
+-    return name not in BURST or idle_allowed(mem_gb(), stall(), young_jobs()) >= 1
++    if name not in BURST:
++        return True
++    young = young_jobs()
++    return (idle_allowed(mem_gb(), stall(), young) >= 1
++            and slice_slots(runner_memory.budget(), young) >= 1)
+
+
+@@ -165,5 +174,11 @@
+     stalled = stall()
+     young = young_jobs()
+-    excess = sum(1 for r in up if r not in working) - idle_allowed(mem, stalled, young)
++    sample = runner_memory.budget()
++    available = slice_slots(sample, young)
++    # A transient read failure should not tear down existing listeners.
++    allowed = idle_allowed(mem, stalled, young)
++    if sample is not None:
++        allowed = min(allowed, available)
++    excess = sum(1 for r in up if r not in working) - allowed
+
+     for r in burst_installed:
+@@ -206,5 +221,6 @@
+     if stopped and room and (near_full or stale or backlog):
+         count = MAX_SCALE_UP_STEP if saturated or backlog else 1
+-        count = min(count, idle_allowed(mem - START_MARGIN_GB, stalled, young) - idle_count)
++        count = min(count, available - idle_count,
++                    idle_allowed(mem - START_MARGIN_GB, stalled, young) - idle_count)
+         requested = max(0, count)
+         candidates = stale + [r for r in stopped if r not in stale]
+@@ -231,7 +247,11 @@
+             if root_disk < MIN_ROOT_DISK_GB:
+                 reasons.append(f"Root disk {root_disk:.1f} GiB free (need {MIN_ROOT_DISK_GB:g})")
++            if sample is None:
++                reasons.append("Runner memory budget unavailable")
++            elif available <= idle_count:
++                reasons.append(f"Runner memory {sample[0]:.1f}/{sample[1]:g} GiB · no room after job reserves")
+             if stalled >= MAX_STALL:
+                 reasons.append(f"Memory stalls {stalled:.1f}% (limit {MAX_STALL:g}%)")
+-            elif room and not requested:
++            elif room and not requested and available > idle_count:
+                 reasons.append(f"Memory reserve limits starts ({mem:.1f} GiB available)")
+             if requested:
