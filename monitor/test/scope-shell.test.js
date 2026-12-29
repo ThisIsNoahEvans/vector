@@ -151,7 +151,7 @@ test('hub controls live only inside hub-only panels', () => {
 
 test('shell loads only the contracted feature modules and forwards fleet deltas', () => {
   assert.match(appSrc, /FLEET_FEATURES = \['history', 'agents', 'analytics', 'health', 'management'\]/);
-  assert.match(appSrc, /import\(`\/fleet-\$\{name\}\.js`\)/);
+  assert.match(appSrc, /import\(`\.\/fleet-\$\{name\}\.js`\)/);
   assert.match(appSrc, /const fleetDelta = applyFleetDelta\(snap, d\)/);
   assert.match(appSrc, /fleet: fleetDelta\.fleet/);
   assert.match(appSrc, /mod\.render\(root, ctx\)/);
