@@ -858,7 +858,7 @@ html:has(dialog[open]) { overflow: hidden; }
 
 @media (min-width: 1280px) {
   body[data-scope-kind="all"] .view-overview, body[data-scope-kind="peer"] .view-overview { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; }
-  
+
 }
 /* What needs a person comes before the process list. */
 .view-agents .fleet-slots { order: -1; }

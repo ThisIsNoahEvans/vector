@@ -25,4 +25,3 @@ The bell in the header lists every current problem in the scope and opens the se
 ## Feature slots
 
 Optional fleet features (`history`, `agents`, `analytics`, `health`, `management`) ship as `src/public/fleet-NAME.js` ES modules that export `render(root, { snapshot, pcs, scope, view, selectPC })`. The shell gives each feature a stable root per view and assigns it to a section. `pcs` is already filtered to the scope, and `scope` is `'all'` or a PC id. A module that is missing or throws affects only its own root.
-

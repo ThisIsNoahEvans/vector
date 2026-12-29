@@ -250,7 +250,7 @@ function settingsForm(doc, data, ids, st, ctx) {
   const qTz = el(doc, 'input', { type: 'text', value: q.tz || 'UTC', size: 18, disabled: !can, attrs: { 'aria-label': 'Time zone' } });
   const qCritical = el(doc, 'input', { type: 'checkbox', checked: q.bypassCritical !== false, disabled: !can });
   const qInput = el(doc, 'input', { type: 'checkbox', checked: Boolean(s.bypassInput), disabled: !can });
-  put(out, 
+  put(out,
     el(doc, 'h3', { text: 'Quiet hours' }),
     el(doc, 'label', {}, qEnabled, 'Hold ordinary alerts between', qStart, 'and', qEnd, qTz),
     el(doc, 'label', {}, qCritical, 'Let critical warnings through (disk full, memory exhausted, overheating)'),
@@ -269,7 +269,7 @@ function settingsForm(doc, data, ids, st, ctx) {
   const mEnabled = el(doc, 'input', { type: 'checkbox', checked: m.enabled !== false, disabled: !can });
   const mTime = el(doc, 'input', { type: 'time', value: m.time || '08:00', disabled: !can });
   const oEnabled = el(doc, 'input', { type: 'checkbox', checked: o.enabled !== false, disabled: !can });
-  put(out, 
+  put(out,
     el(doc, 'h3', { text: 'Summaries' }),
     el(doc, 'label', {}, mEnabled, 'Morning summary at', mTime, el(doc, 'small', { text: `(${m.tz || 'UTC'})` })),
     el(doc, 'label', {}, oEnabled, 'Overnight summary when quiet hours end'),
@@ -282,7 +282,7 @@ function settingsForm(doc, data, ids, st, ctx) {
   const target = el(doc, 'select', { disabled: !can, attrs: { 'aria-label': 'Snooze target' } }, targets.map(([v, label]) => el(doc, 'option', { value: v, text: label })));
   if (ids.size === 1) { const only = [...ids][0]; if (targets.some(([v]) => v === `pc:${only}`)) target.value = `pc:${only}`; }
   const active = Object.entries(s.snoozes || {}).filter(([, until]) => until > ctx.now);
-  put(out, 
+  put(out,
     el(doc, 'h3', { text: 'Snooze' }),
     el(doc, 'div', { class: 'fa-chips' }, target,
       SNOOZE_CHOICES.map(([v, label]) => el(doc, 'button', { class: 'btn', type: 'button', text: label, disabled: !can, on: { click: () => ctx.act({ op: 'snooze', target: target.value, until: v, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) } }))),
