@@ -7,8 +7,8 @@
  try:
      from ci_queue import queued
 @@ -139,6 +140,14 @@
- 
- 
+
+
 +def slice_slots(sample, young):
 +    return runner_memory.slots(sample, min(young * YOUNG_JOB_GB, YOUNG_MAX_GB), JOB_GB)
 +
@@ -20,8 +20,8 @@
 +    young = young_jobs()
 +    return (idle_allowed(mem_gb(), stall(), young) >= 1
 +            and slice_slots(runner_memory.budget(), young) >= 1)
- 
- 
+
+
 @@ -165,5 +174,11 @@
      stalled = stall()
      young = young_jobs()
@@ -33,7 +33,7 @@
 +    if sample is not None:
 +        allowed = min(allowed, available)
 +    excess = sum(1 for r in up if r not in working) - allowed
- 
+
      for r in burst_installed:
 @@ -206,5 +221,6 @@
      if stopped and room and (near_full or stale or backlog):
