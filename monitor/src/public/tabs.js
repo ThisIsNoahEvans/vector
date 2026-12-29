@@ -133,7 +133,7 @@ function applyChrome() {
   if (dot) dot.className = `sdot ${pc ? pc.status : pcs.every((p) => p.status === 'online') ? 'online' : 'stale'}`;
   const titleEl = document.getElementById('view-title');
   if (titleEl) titleEl.textContent = TITLES[current];
-  document.title = isMulti() && crumb?.textContent ? `${TITLES[current]} · ${crumb.textContent} · Agent PC Monitor` : 'Agent PC Monitor';
+  document.title = isMulti() && crumb?.textContent ? `${TITLES[current]} · ${crumb.textContent} · Vector` : 'Vector';
   renderScopeSelector();
   renderSubnav();
 }

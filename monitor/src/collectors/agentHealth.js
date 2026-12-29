@@ -137,7 +137,7 @@ export async function collectRunningRuns(maxAgeMs = 10_000) {
     db = null;
     stmt = null;
     cache = { at: Date.now(), runs: [] };
-    if (!warned) console.error(`[agent health] ${err.message}`);
+    if (!warned && process.env.VECTOR_NO_T3 !== '1') console.error(`[agent health] ${err.message}`);
     warned = true;
   }
   return cache.runs;

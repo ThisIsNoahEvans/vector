@@ -66,6 +66,7 @@ function systemConditions(s, out) {
     });
   }
 
+  if (process.env.VECTOR_NO_T3 === '1') return;
   const t3Service = process.env.T3_SERVICE_NAME || 't3code.service';
   const t3 = s.t3.service;
   out.push({

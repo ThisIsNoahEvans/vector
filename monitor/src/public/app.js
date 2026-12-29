@@ -1245,7 +1245,7 @@ function slotFailed(name, root, err) {
 }
 
 for (const name of FLEET_FEATURES) {
-  import(`/fleet-${name}.js`)
+  import(`./fleet-${name}.js`)
     .then((mod) => {
       if (typeof mod?.render !== 'function') return;
       fleetModules.set(name, mod);

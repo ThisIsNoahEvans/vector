@@ -52,6 +52,7 @@ const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publ
 const notifier = createNotifier({ db, jobs, publicUrl, onChange });
 process.env.APM_DATA_DIR ||= join(DATA, 'monitor');
 process.env.APM_TRUST_PROXY ||= PROXIES.join(',');
+if (!localId) process.env.VECTOR_NO_T3 = '1';
 const monitor = await import('./monitor/src/server.js');
 function overview() {
   const { snapshot, active, history } = monitor.currentSample();
@@ -230,7 +231,7 @@ async function fromGrok(req, path, send) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const send = (code, data, type = 'application/json') => sendResponse(req, res, code, data, type);
-  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
   if (!hostOk(req)) return send(421, { error: 'Unknown host' });

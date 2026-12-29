@@ -104,7 +104,7 @@ export async function collectAgentEvents(sinceIso) {
     return events;
   } catch (err) {
     closeAgentEventsDb();
-    if (!warned) console.error(`[agent events] ${err.message}`);
+    if (!warned && process.env.VECTOR_NO_T3 !== '1') console.error(`[agent events] ${err.message}`);
     warned = true;
     return [];
   }

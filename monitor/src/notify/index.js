@@ -213,7 +213,7 @@ export async function createNotifier({ onAlerts } = {}) {
       return [200, { ok: true, ...prefsOf(device) }];
     }
     if (pathname === '/api/push/test') {
-      const result = await deliver(device, { title: 'Test notification', body: 'Agent PC Monitor can reach this device.', tag: 'test' });
+      const result = await deliver(device, { title: 'Test notification', body: 'Vector can reach this device.', tag: 'test' });
       return [result.ok ? 200 : 502, { ok: result.ok, error: result.ok ? null : `Push service returned ${result.status} ${result.detail}` }];
     }
     if (pathname === '/api/push/test-digest') {

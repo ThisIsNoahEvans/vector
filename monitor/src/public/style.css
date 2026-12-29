@@ -1,8 +1,8 @@
 /* Agent PC Monitor. Tokens, shell, components, views, fleet modules, then phone overrides.
    Design notes live in DESIGN.md. */
 
-@font-face { font-family: "Mona Sans"; src: url(/mona-sans.woff2); font-weight: 200 900; font-display: swap; }
-@font-face { font-family: "Geist Mono"; src: url(/geist-mono.woff2); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Mona Sans"; src: url(./mona-sans.woff2); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url(./geist-mono.woff2); font-weight: 100 900; font-display: swap; }
 
 /* ---------- Tokens ---------- */
 
@@ -1071,3 +1071,27 @@ html:has(dialog[open]) { overflow: hidden; }
 .ci-history :is(th, td) { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
 .ci-history th:first-child { text-align: left; padding-left: 0; }
 .ci-history thead th { font-weight: 500; color: var(--muted); }
+
+.vector-links { display: none; }
+.vector-inspector .vector-links {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-bar);
+  align-items: center;
+  padding: 0 var(--gutter);
+  gap: 22px;
+  height: 46px;
+  background: #151d33;
+}
+.vector-links a { display: flex; align-items: center; gap: 6px; color: #dee7ff; font-size: 13px; text-decoration: none; min-height: 40px; }
+.vector-links a:first-child { font-weight: 680; font-size: 18px; color: #fff; margin-right: auto; }
+.vector-links a:hover { text-decoration: underline; }
+.vector-inspector :is(.rail, .topbar) { top: 46px; }
+.vector-inspector .rail { height: calc(100dvh - 46px); }
+.vector-inspector[data-theme="light"] { --bg:#f4f6fa; --text:#17223b; --accent:#3454d4; --line:#dce2ed; }
+@media (max-width: 540px) {
+  .vector-inspector .vector-links { padding: 0 10px; gap: 12px; }
+  .vector-links a { font-size: 12px; }
+  .vector-links a:first-child { font-size: 0; gap: 0; }
+}

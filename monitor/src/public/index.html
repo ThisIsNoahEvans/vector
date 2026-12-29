@@ -7,31 +7,22 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="PC Monitor">
+  <meta name="apple-mobile-web-app-title" content="Vector">
   <!-- use-credentials: Cloudflare Access needs its cookie on the manifest request -->
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <meta name="description" content="Compare agent PCs, inspect T3 threads and check system capacity.">
-  <title>Agent PC Monitor</title>
-  <script>
-    // Apply the saved theme before first paint.
-    try {
-      const p = JSON.parse(localStorage.getItem('apm:prefs:v2') || '{}');
-      const light = matchMedia('(prefers-color-scheme: light)').matches;
-      document.documentElement.dataset.theme = !p.theme || p.theme === 'system' ? (light ? 'light' : 'obsidian') : p.theme;
-      document.documentElement.dataset.density = p.density === 'compact' ? 'compact' : 'comfortable';
-    } catch {}
-    // A new release replaces the service worker and its cache: reload once so page and modules match.
-    if (navigator.serviceWorker?.controller) {
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
-    }
-  </script>
-  <link rel="stylesheet" href="/style.css?v=23">
+  <title>Host inspector · Vector</title>
+  <script src="./theme.js"></script>
+  <link rel="stylesheet" href="./style.css?v=23">
 </head>
 <body>
   <a class="skip" href="#content">Skip to dashboard</a>
+  <nav class="vector-links" aria-label="Vector workspace">
+    <a href="/#overview"><img src="/icon.svg" alt="" width="24" height="24">Vector</a>
+    <a href="/#hosts">Hosts</a><a href="/#waiting">Waiting agents</a><a href="/#unhealthy">Unhealthy hosts</a>
+  </nav>
   <div class="shell">
     <aside class="rail" aria-label="Primary navigation">
       <button id="btn-host-info" class="brand" type="button" title="System details">
@@ -479,15 +470,15 @@
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/app.js"></script>
-  <script type="module" src="/alerts.js"></script>
-  <script type="module" src="/forecast.js"></script>
-  <script type="module" src="/worktrees.js"></script>
-  <script type="module" src="/timeline.js"></script>
-  <script type="module" src="/history.js"></script>
-  <script type="module" src="/actions.js"></script>
-  <script type="module" src="/usage.js"></script>
-  <script type="module" src="/tabs.js"></script>
-  <script type="module" src="/customize.js"></script>
+  <script type="module" src="./app.js"></script>
+  <script type="module" src="./alerts.js"></script>
+  <script type="module" src="./forecast.js"></script>
+  <script type="module" src="./worktrees.js"></script>
+  <script type="module" src="./timeline.js"></script>
+  <script type="module" src="./history.js"></script>
+  <script type="module" src="./actions.js"></script>
+  <script type="module" src="./usage.js"></script>
+  <script type="module" src="./tabs.js"></script>
+  <script type="module" src="./customize.js"></script>
 </body>
 </html>

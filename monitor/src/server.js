@@ -420,6 +420,7 @@ const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.svg', '.json', '.webmani
 
 const STATIC_FILES = new Map([
   ['/', path.join(PUBLIC_DIR, 'index.html')],
+  ['/theme.js', path.join(PUBLIC_DIR, 'theme.js')],
   ['/style.css', path.join(PUBLIC_DIR, 'style.css')],
   ['/pcs.js', path.join(PUBLIC_DIR, 'pcs.js')],
   ['/mona-sans.woff2', path.join(PUBLIC_DIR, 'mona-sans.woff2')],

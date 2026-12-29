@@ -339,7 +339,7 @@ async function init() {
       else if (e.data?.type === 'alerts-changed') refresh();
     });
     try {
-      registration = await navigator.serviceWorker.register('/sw.js');
+      registration = await navigator.serviceWorker.register('./sw.js');
       if (supported && Notification.permission === 'granted') {
         subscription = await registration.pushManager.getSubscription();
         if (subscription) await sync();

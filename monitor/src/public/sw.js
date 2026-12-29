@@ -1,6 +1,8 @@
-const CACHE = 'apm-shell-v16';
+const root = new URL(self.registration.scope).pathname;
+const cachePrefix = root === '/' ? 'apm-shell-' : 'vector-inspector-';
+const CACHE = cachePrefix + 'v17';
 const ASSETS = new Set([
-  '/pcs.js', '/mona-sans.woff2', '/geist-mono.woff2', '/style.css', '/app.js', '/fmt.js', '/prefs.js', '/charts.js', '/alerts.js',
+  '/theme.js', '/pcs.js', '/mona-sans.woff2', '/geist-mono.woff2', '/style.css', '/app.js', '/fmt.js', '/prefs.js', '/charts.js', '/alerts.js',
   '/worktrees.js', '/timeline.js', '/history.js', '/forecast.js', '/actions.js',
   '/runnerQueue.js', '/usage.js', '/tabs.js', '/customize.js', '/icon.svg',
   '/fleet-history.js', '/fleet-agents.js', '/fleet-analytics.js', '/fleet-health.js', '/fleet-management.js',
@@ -9,7 +11,7 @@ const ASSETS = new Set([
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== CACHE) await caches.delete(key);
+    for (const key of await caches.keys()) if (key.startsWith(cachePrefix) && key !== CACHE) await caches.delete(key);
     await self.clients.claim();
   })());
 });
@@ -20,15 +22,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  if (url.pathname === '/') {
+  if (url.pathname === root) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       try {
         const res = await fetch(event.request);
-        if (res.ok && !res.redirected) await cache.put('/', res.clone());
+        if (res.ok && !res.redirected) await cache.put(root, res.clone());
         return res;
       } catch (err) {
-        const cached = await cache.match('/');
+        const cached = await cache.match(root);
         if (cached) return cached;
         throw err;
       }
@@ -36,7 +38,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (ASSETS.has(url.pathname)) {
+  if (url.pathname.startsWith(root) && ASSETS.has(url.pathname.slice(root.length - 1))) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       const cacheKey = url.pathname + url.search;
@@ -67,7 +69,7 @@ self.addEventListener('push', (event) => {
     data = event.data.json();
   } catch {}
   event.waitUntil((async () => {
-    await self.registration.showNotification(data.title || 'Agent PC Monitor', {
+    await self.registration.showNotification(data.title || 'Vector', {
       body: data.body || '',
       tag: data.tag,
       icon: '/icons/icon-192.png',
@@ -80,7 +82,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (!client) return self.clients.openWindow('/#alerts');
+    if (!client) return self.clients.openWindow(root + '#alerts');
     await client.focus();
     client.postMessage({ type: 'open-alerts' });
   })());
