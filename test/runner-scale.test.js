@@ -48,3 +48,14 @@ test('show shared runs once, keep pool counts separate and expire stale data', (
   assert.match(queuePanel(runners, {}), /Queue unavailable/);
   assert.doesNotMatch(queuePanel(runners.slice(1), pools, true, 110000), /demo/);
 });
+
+test('workload mix and seven-day host report travel with the queue', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'apm-history-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const queue = { at: 123, queued: 5, heavy: 1, light: 2 };
+  await writeFile(join(dir, 'ci-queue.json'), JSON.stringify(queue));
+  await writeFile(join(dir, '.ci-history.json'), JSON.stringify({ at: 123, days: Array(7).fill({ jobs: 5 }) }));
+  const result = await readScale(dir, dir);
+  assert.deepEqual(result.queue, queue);
+  assert.equal(result.history.days[0].jobs, 5);
+});

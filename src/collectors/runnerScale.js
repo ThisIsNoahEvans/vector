@@ -26,13 +26,18 @@ export function waitingRuns(scan) {
 }
 
 export async function readScale(root, dir = `/run/user/${process.getuid?.()}/issue-triage`) {
-  const [queue, report, scan] = await Promise.all([
+  const [queue, report, scan, history] = await Promise.all([
     json(join(dir, 'ci-queue.json')), json(join(root, '.scale-report.json')), json(join(dir, 'ci-scan.json')),
+    json(join(root, '.ci-history.json')),
   ]);
   return {
-    queue: stamp(queue?.at) && count(queue.queued) ? { at: queue.at, queued: queue.queued } : null,
+    queue: stamp(queue?.at) && count(queue.queued) ? { at: queue.at, queued: queue.queued,
+      ...(count(queue.heavy) && count(queue.light) && queue.heavy + queue.light <= queue.queued
+        ? { heavy: queue.heavy, light: queue.light } : {}) } : null,
     decision: stamp(report?.at) && typeof report.reason === 'string'
       ? { at: report.at, reason: report.reason.slice(0, 400) } : null,
     runs: waitingRuns(scan),
+    history: stamp(history?.at) && Array.isArray(history.days) && history.days.length === 7
+      ? history : null,
   };
 }
