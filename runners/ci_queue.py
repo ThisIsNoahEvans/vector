@@ -19,13 +19,27 @@ def queued(path=PATH, now=None):
     return 0
 
 
-def publish(count, at, path=PATH):
+def mix(path=PATH, now=None):
+    try:
+        data = json.loads(path.read_text())
+        age = (time.time() if now is None else now) - data["at"]
+        heavy, light = data["heavy"], data["light"]
+        if (0 <= age < 90 and type(heavy) is int and type(light) is int
+                and min(heavy, light) >= 0 and heavy + light <= data["queued"]):
+            return heavy, light
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return 0, 0
+
+
+def publish(count, at, path=PATH, heavy=0, light=0):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({"at": at, "queued": count}))
+    temp.write_text(json.dumps({"at": at, "queued": count, "heavy": heavy, "light": light}))
     temp.replace(path)
 
 
 if __name__ == "__main__":
     import sys
-    publish(int(sys.argv[1]), int(sys.argv[2]))
+    publish(int(sys.argv[1]), int(sys.argv[2]), heavy=int(sys.argv[3]) if len(sys.argv) > 3 else 0,
+            light=int(sys.argv[4]) if len(sys.argv) > 4 else 0)

@@ -3,7 +3,7 @@ Description=Refresh self-hosted CI demand
 
 [Timer]
 OnActiveSec=2s
-OnUnitActiveSec=30s
+OnUnitActiveSec=15s
 AccuracySec=1s
 
 [Install]
