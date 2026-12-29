@@ -224,5 +224,11 @@ export async function createNotifier({ onAlerts } = {}) {
     return null;
   }
 
-  return { publish, observe, handle, digestTick, close: () => { clearInterval(digestTimer); registerLegacyDigest(null); closeAgentEventsDb(); } };
+  function active() {
+    const categories = ['system', 'storage', 'runners', 'docker'];
+    return Object.keys(engine.state.active).map((key) => history.find((a) => a.key === key))
+      .filter((a) => a && categories.includes(a.category)).map((a) => a.title);
+  }
+
+  return { active, publish, observe, handle, digestTick, close: () => { clearInterval(digestTimer); registerLegacyDigest(null); closeAgentEventsDb(); } };
 }

@@ -19,7 +19,7 @@ if (action === 'started') {
 }
 if (action === 'note' || action === 'ask') body.text = rest.join(' ');
 if (action === 'report') { body.text = ''; for await (const c of process.stdin.setEncoding('utf8')) body.text += c; }
-const url = process.env.TRIAGE_URL || 'http://127.0.0.1:4190';
+const url = process.env.TRIAGE_URL || 'http://127.0.0.1:' + (process.env.PORT || 4191);
 // node:http, not fetch: fetch refuses port 4190, which is on the web's blocked-port list.
 const res = await new Promise((resolve, reject) => {
   const req = request(`${url}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-triage': '1' } }, resolve);

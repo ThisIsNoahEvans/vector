@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { openDb, listWork, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, scheduleApproval } from './lib/jobs.js';
-import { createMachines } from './lib/machines.js';
+import { hostOverview } from './lib/hosts.js';
+import { createMachines, localEnvironmentId } from './lib/machines.js';
 import { createLaunchFile, recentLaunches } from './lib/runners.js';
 import { createOrchestrator } from './lib/orchestrator.js';
 import { createNotifier } from './lib/notify.js';
@@ -20,7 +21,7 @@ import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || join(ROOT, 'data');
-const PORT = Number(process.env.PORT || 4190);
+const PORT = Number(process.env.PORT || 4191);
 const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
 const T3_LOCAL = process.env.T3_URL || 'http://127.0.0.1:3773';
 const PROXIES = (process.env.PROXIES || '').split(',').map((h) => h.trim()).filter(Boolean);
@@ -32,7 +33,12 @@ let noteLaunches = () => {};
 const onChange = () => { rev += 1; noteLaunches(); };
 const changes = createChanges();
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
-const machines = createMachines({ mcp, onChange });
+// An empty machine can monitor itself while T3 is being installed.
+let localId;
+try { localId = localEnvironmentId(); } catch (err) {
+  if (err.code !== 'ENOENT') throw err;
+}
+const machines = createMachines({ mcp, onChange, localId: localId || null });
 const sync = createSync({ db, machines, onChange });
 const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (job, message) => orchestrator.tell(job, message) });
 const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
@@ -44,6 +50,14 @@ if (process.env.NO_BACKGROUND !== '1' && process.platform === 'linux') {
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
 const notifier = createNotifier({ db, jobs, publicUrl, onChange });
+process.env.APM_DATA_DIR ||= join(DATA, 'monitor');
+process.env.APM_TRUST_PROXY ||= PROXIES.join(',');
+const monitor = await import('./monitor/src/server.js');
+function overview() {
+  const { snapshot, active, history } = monitor.currentSample();
+  return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId),
+    history: history.map(({ ts, cpuPct, memPct }) => ({ ts, cpuPct, memPct })) };
+}
 const grok = createGrok({ db, jobs, notifier });
 let dispatchTimer;
 function dispatchSoon() {
@@ -127,6 +141,7 @@ const text = (v, max = 20_000) => {
 };
 
 const api = {
+  'GET /api/overview': overview,
   'GET /api/state': (_, q) => stateFor(q),
   'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
   'GET /api/plan': (_, q) => jobs.plan(row(q.get('id')).id, q.get('env') || undefined),
@@ -221,6 +236,8 @@ async function handle(req, res) {
   if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
 
   if (url.pathname === '/mcp' || url.pathname === '/hooks/answer') return fromGrok(req, url.pathname, send);
+  if (url.pathname.startsWith('/api/companion/')) return monitor.handleRequest(req, res);
+  if (req.headers.authorization) return send(403, { error: 'Use the dashboard sign-in' });
   if (url.pathname === '/login') {
     let given = url.searchParams.get('key');
     if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1000) break; } given = new URLSearchParams(s).get('key'); }
@@ -256,7 +273,18 @@ async function handle(req, res) {
     onChange();
   }
   const fn = api[`${req.method} ${path}`];
-  if (!fn) return send(404, { error: 'Not found' });
+  if (!fn) {
+    // The inspector shares this listener. Keep its assets under /inspect/ and
+    // route only its own API paths. Never forward arbitrary paths or /mcp.
+    if (path.startsWith('/inspect/') && req.method === 'GET') {
+      const asset = path.slice('/inspect'.length);
+      if (!/^\/(?:[a-zA-Z0-9.-]+)?$/.test(asset)) return send(404, { error: 'Not found' });
+      req.url = asset + url.search;
+    } else if (!/^\/(?:api\/(?:actions|alerts|auth|docker|fleet|forecasts|health|history|limits|push|runners|stats|storage|stream|timeline|usage|worktrees)(?:\/|$)|icons\/|manifest\.webmanifest$)/.test(path)) {
+      return send(404, { error: 'Not found' });
+    }
+    return monitor.handleRequest(req, res, { owner: true });
+  }
   // A custom header cannot be sent cross-site without permission this server never gives.
   if (req.method === 'POST' && req.headers['x-triage'] !== '1') return send(403, { error: 'Missing request header' });
   try { send(200, await fn(req.method === 'POST' ? await body(req) : null, url.searchParams)); } catch (e) { send(400, { error: e.message }); }
@@ -270,7 +298,10 @@ for (const host of HOSTS) {
 
 const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };
 if (process.env.NO_BACKGROUND !== '1') {
-  loop(() => sync.sync(), SYNC_EVERY);
-  loop(() => orchestrator.monitor(), 60_000);
-  loop(async () => { await machines.refresh(); await jobs.supervise(); await orchestrator.supervise(); jobs.pump(); await notifier.flush(); }, 30_000);
+  if (localId) {
+    loop(() => sync.sync(), SYNC_EVERY);
+    loop(() => orchestrator.monitor(), 60_000);
+    loop(async () => { await machines.refresh(); await jobs.supervise(); await orchestrator.supervise(); jobs.pump(); }, 30_000);
+  }
+  loop(() => notifier.flush(), 30_000);
 }

@@ -42,6 +42,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ICON_PATH = path.resolve(__dirname, '../assets/icon.svg');
 
+// Standalone mode remains available for existing monitor installations.
+const standalone = fileURLToPath(import.meta.url) === path.resolve(process.argv[1] || '');
 const PORT = Number(process.env.PORT) || 3780;
 const HOST = process.env.HOST || '127.0.0.1';
 const T3_SERVICE_NAME = process.env.T3_SERVICE_NAME || 't3code.service';
@@ -56,8 +58,8 @@ const isolate = createIsolator();
 const fleet = createFleet(process.env.APM_SSH_PCS);
 
 // Optional native TLS (APM_TLS_CERT + APM_TLS_KEY). Otherwise terminate TLS in a proxy.
-const TLS_CERT = expandHome(process.env.APM_TLS_CERT);
-const TLS_KEY = expandHome(process.env.APM_TLS_KEY);
+const TLS_CERT = standalone && expandHome(process.env.APM_TLS_CERT);
+const TLS_KEY = standalone && expandHome(process.env.APM_TLS_KEY);
 if (Boolean(TLS_CERT) !== Boolean(TLS_KEY)) {
   console.error('APM_TLS_CERT and APM_TLS_KEY must be set together');
   process.exit(1);
@@ -202,7 +204,7 @@ try {
   });
 } catch (err) {
   console.error(`[auth] ${err.message}`);
-  process.exit(1);
+  throw err;
 }
 
 function extractCpuTemp(sensors) {
@@ -565,7 +567,7 @@ const redeemReset = createRedeemer({ notify: alert => {
   refreshProviderLimits(true).catch(() => {});
 } });
 
-const mcpSources = {
+export const mcpSources = {
   async snapshot() {
     await ensureFreshSnapshot(true);
     return latestSnapshot;
@@ -606,14 +608,18 @@ async function handleMcp(req, res) {
   return sendJson(req, res, reply.error?.code === -32600 ? 400 : 200, reply);
 }
 
-async function handleRequest(req, res) {
+export function currentSample() {
+  return { snapshot: latestSnapshot, active: notifier.active(), history };
+}
+
+export async function handleRequest(req, res, { owner = false } = {}) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   const isGetOrHead = req.method === 'GET' || req.method === 'HEAD';
   const headOnly = req.method === 'HEAD';
 
   // Sign-in, role and same-origin checks for everything (see src/transport/guard.js).
-  if (transport.gate(req, res, url)) return;
+  if (transport.gate(req, res, url, { owner })) return;
   if (pathname === '/mcp') return handleMcp(req, res);
 
   if (isGetOrHead && STATIC_FILES.has(pathname)) {
@@ -864,7 +870,7 @@ server.on('error', (err) => {
 });
 process.on('unhandledRejection', (err) => console.error('[unhandled rejection]', err?.message || err));
 
-server.listen(PORT, HOST, () => {
+if (standalone) server.listen(PORT, HOST, () => {
   console.log(`agentpcmonitor listening on ${tlsOptions ? 'https' : 'http'}://${HOST}:${PORT} (auth ${transport.mode()})`);
 });
 

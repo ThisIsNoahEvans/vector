@@ -96,14 +96,18 @@ export async function createTransport({
    * Access check for every request. Returns true when it already answered
    * (refused or redirected); otherwise sets req.apmIdentity and returns false.
    */
-  function gate(req, res, url) {
+  function gate(req, res, url, { owner = false } = {}) {
     const { pathname } = url;
     const method = req.method || 'GET';
     if (isCompanionPath(pathname)) return false; // companions authenticate in handle()
-    const identity = guard.identify(req);
+    // Only Vector's authenticated owner handler can supply this flag. Collector routes
+    // above still require a single-use pairing code or their own machine credential.
+    const identity = owner
+      ? { via: 'owner', role: 'admin', keyId: 'vector-owner', label: 'Vector' }
+      : guard.identify(req);
     req.apmIdentity = identity;
     if (method !== 'GET' && method !== 'HEAD') {
-      const err = csrfError(req, { viaCookie: ['cookie', 'access'].includes(identity?.via) || pathname === '/api/auth/login' });
+      const err = csrfError(req, { viaCookie: ['cookie', 'access', 'owner'].includes(identity?.via) || pathname === '/api/auth/login' });
       if (err) {
         respond(req, res, 403, { ok: false, error: err });
         return true;
@@ -308,7 +312,7 @@ export async function createTransport({
       if (typeof mod?.action !== 'function') throw new HttpError(404, 'Not found');
       // With auth off nobody is signed in, so modules get at most 'viewer'. Management can act on
       // this host directly (and wake other PCs), so it needs a signed-in admin before dispatch.
-      const signedIn = ['cookie', 'bearer', 'access'].includes(id.via);
+      const signedIn = ['cookie', 'bearer', 'access', 'owner'].includes(id.via);
       const role = signedIn && id.role === 'admin' ? 'admin' : 'viewer';
       if (ADMIN_ONLY_FLEET.has(name) && !(signedIn && role === 'admin')) {
         throw new HttpError(403, signedIn ? 'Admin role required' : 'Sign in as an admin first (create a key with node src/transport/cli.js keys add --role admin)');
@@ -364,7 +368,7 @@ export async function createTransport({
     handle,
     decoratePcs,
     sampleFleet,
-    stillValid: (identity) => guard.stillValid(identity, now()),
+    stillValid: (identity) => identity?.via === 'owner' || guard.stillValid(identity, now()),
     mode: () => guard.mode().mode,
     hasFleetModules: modules.size > 0 || Object.keys(loadErrors).length > 0,
     close() {
