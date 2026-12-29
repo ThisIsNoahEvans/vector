@@ -66,7 +66,7 @@ test('all public HTML assets and JS module imports exist and are registered in s
 });
 
 test('the timeline search keeps a visible label that names and focuses it', async () => {
-  const html = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const html = await fs.readFile(path.join(PUBLIC_DIR, 'panels.html'), 'utf8');
   assert.match(html, /<label for="tl-search">[^<\s][^<]*<\/label>/);
   const input = html.match(/<input id="tl-search"[^>]*>/)[0];
   // aria-label would override the visible text as the accessible name.
@@ -74,7 +74,7 @@ test('the timeline search keeps a visible label that names and focuses it', asyn
 });
 
 test('static segmented controls announce at most one pressed button on load', async () => {
-  const html = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const html = await fs.readFile(path.join(PUBLIC_DIR, 'panels.html'), 'utf8');
   const groups = html.matchAll(/<div\b[^>]*\sclass="(?:[^"]*\s)?seg(?:\s[^"]*)?"[^>]*>[\s\S]*?<\/div>/g);
   let foundWorktreeFilter = false;
 

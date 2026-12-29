@@ -13,6 +13,7 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body { margin: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: var(--bg); color: var(--text); font: 15px/1.5 Geist, system-ui, sans-serif; }
+@scope (body.vector) to (#telemetry) {
 h1, h2, h3, p { margin: 0; }
 a { color: var(--accent); text-underline-offset: 2px; }
 code, pre, .num { font-family: 'Geist Mono', ui-monospace, monospace; font-size: .9em; }
@@ -301,3 +302,4 @@ dialog form { display: grid; gap: 14px; }
 .plan-status { justify-content: space-between; }
 .plan-live { color: var(--accent); }
 .plan-live::before { content: ''; display: inline-block; width: .55em; height: .55em; border-radius: 50%; background: currentColor; margin-right: .45em; vertical-align: .1em; }
+}

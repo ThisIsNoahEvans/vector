@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 
-const html = await fs.readFile(new URL('../src/public/index.html', import.meta.url), 'utf8');
+const html = (await fs.readFile(new URL('../src/public/index.html', import.meta.url), 'utf8'))
+  .replace('<!-- panels -->', await fs.readFile(new URL('../src/public/panels.html', import.meta.url), 'utf8'));
 const appSrc = await fs.readFile(new URL('../src/public/app.js', import.meta.url), 'utf8');
 
 /** Minimal DOM for the router: elements are plain objects with the attributes tabs.js touches. */
@@ -163,12 +164,12 @@ test('shell loads only the contracted feature modules and forwards fleet deltas'
 test('every section has a visibility rule and at least one panel', async () => {
   const css = await fs.readFile(new URL('../src/public/style.css', import.meta.url), 'utf8');
   const pub = new URL('../src/public/', import.meta.url);
-  const src = (await Promise.all(['index.html', 'app.js', 'fleet-agents.js', 'fleet-history.js'].map((f) => fs.readFile(new URL(f, pub), 'utf8')))).join('\n');
+  const src = (await Promise.all(['panels.html', 'app.js', 'fleet-agents.js', 'fleet-history.js'].map((f) => fs.readFile(new URL(f, pub), 'utf8')))).join('\n');
   const tabsSrc = await fs.readFile(new URL('tabs.js', pub), 'utf8');
   const ids = [...tabsSrc.slice(tabsSrc.indexOf('export const SUBS'), tabsSrc.indexOf('export function subsFor')).matchAll(/id: '(\w+)'/g)].map((m) => m[1]);
   assert.ok(ids.length > 10);
   for (const id of ids) {
-    assert.ok(css.includes(`body[data-sub="${id}"] .panel [data-in]:not([data-in="${id}"])`), `${id} has no CSS rule`);
+    assert.ok(css.includes(`:scope[data-sub="${id}"] .panel [data-in]:not([data-in="${id}"])`), `${id} has no CSS rule`);
     assert.match(src, new RegExp(`data-in="${id}"|'data-in', '${id}'|section: '${id}'|'${id}'[,\\s]`), `${id} has no panel`);
   }
 });
