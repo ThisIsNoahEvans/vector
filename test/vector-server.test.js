@@ -1,3 +1,6 @@
+import { createAttention } from '../lib/attention.js';
+import { openDb } from '../lib/db.js';
+import { createWorkTools } from '../lib/work-tools.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
@@ -75,7 +78,10 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   const key = readFileSync(join(dir, 'grok-key'), 'utf8').trim();
   const bot = { authorization: 'Bearer ' + key };
   const rpc = (method, params) => request('/mcp', { jsonrpc: '2.0', id: 1, method, params }, bot).then((r) => r.json());
-  const list = (await rpc('tools/list', {})).result.tools.map((t) => t.name);
+  const tools = (await rpc('tools/list', {})).result.tools;
+  assert.deepEqual(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['answer']);
+  assert.equal((await rpc('tools/list', null)).error.code, -32602);
+  const list = tools.map((t) => t.name);
   for (const name of ['overview', 'list_issues', 'answer', 'progress', 'list_machines', 'alerts', 'metric_history', 'github_runners']) assert.ok(list.includes(name), name);
   for (const name of ['approve', 'redeem_limit_reset', 'close']) {
     assert.ok(!list.includes(name));
@@ -89,10 +95,6 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   assert.equal((await request('/api/auth/companions/revoke', { id: pcId })).status, 200);
   assert.equal((await report()).status, 401);
 });
-
-import { createAttention } from '../lib/attention.js';
-import { openDb } from '../lib/db.js';
-import { createWorkTools } from '../lib/work-tools.js';
 
 test('alert outbox ignores historical and covered events and survives failed delivery and restart', async () => {
   const db = openDb(':memory:');

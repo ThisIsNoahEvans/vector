@@ -54,7 +54,8 @@ if (localId && process.env.NO_BACKGROUND !== '1' && process.platform === 'linux'
 }
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
-const notifier = createNotifier({ db, jobs, publicUrl, onChange });
+const notifier = createNotifier({ db, jobs, publicUrl, onChange,
+  botUrl: () => gateway ? 'https://' + gateway : publicUrl() });
 process.env.APM_DATA_DIR ||= join(DATA, 'monitor');
 process.env.APM_TRUST_PROXY ||= PROXIES.join(',');
 if (!localId) process.env.VECTOR_NO_T3 = '1';

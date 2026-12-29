@@ -67,9 +67,17 @@ test('a question reaches Grok once, is retried after a failure, and only an answ
   await notifier.flush(); assert.equal(got.length, 3);
 
   assert.equal(JSON.parse((await tool('waiting', {})).content[0].text).questions.length, 1);
+  await assert.rejects(grok.answer({ job: true, message: 'no' }), /job number/);
   assert.equal((await tool('answer', { job: 1, message: 'Green' })).isError, undefined);
   assert.match(told[0], /Blue, green or red\?[\s\S]*They said: Green/);
   assert.equal(jobs.all()[0].state, 'queued');
+  jobs.set(1, { state: 'needs_you', detail: 'Log says Bearer sample-value' });
+  notifier.record([{ key: 'disk', category: 'storage', title: 'Full', body: 'Bearer sample-value', at: Date.now() }], []);
+  await notifier.flush();
+  assert.equal(got.at(-1)[1].type, 'host_alerts');
+  assert.equal(got.at(-1)[1].events[0].detail, '[redacted]');
+  assert.doesNotMatch(JSON.stringify(got), /sample-value/);
+  assert.doesNotMatch((await tool('waiting', {})).content[0].text, /sample-value/);
   assert.equal((await grok.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'constructor' } })).error.code, -32602);
   assert.equal(await grok.rpc({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
 });
