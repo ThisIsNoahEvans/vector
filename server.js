@@ -25,6 +25,10 @@ const PORT = Number(process.env.PORT || 4191);
 const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
 const T3_LOCAL = process.env.T3_URL || 'http://127.0.0.1:3773';
 const PROXIES = (process.env.PROXIES || '').split(',').map((h) => h.trim()).filter(Boolean);
+// A public reverse proxy can offer a machine-only origin. Even a trusted
+// loopback proxy cannot reach owner routes through this hostname.
+const gateway = process.env.VECTOR_GATEWAY?.trim().toLowerCase();
+if (gateway && !/^[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?$/.test(gateway)) throw new Error('Use a hostname for VECTOR_GATEWAY');
 const SYNC_EVERY = 10 * 60_000;
 
 const db = openDb(join(DATA, 'triage.sqlite'));
@@ -43,7 +47,7 @@ const sync = createSync({ db, machines, onChange });
 const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (job, message) => orchestrator.tell(job, message) });
 const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
 // Tells the CI runner autoscaler on this PC about agents that have just started. A test copy must not overwrite the live list.
-if (process.env.NO_BACKGROUND !== '1' && process.platform === 'linux') {
+if (localId && process.env.NO_BACKGROUND !== '1' && process.platform === 'linux') {
   noteLaunches = createLaunchFile({ read: () => recentLaunches(jobs.live(), machines.localId) });
   noteLaunches();
 }
@@ -56,7 +60,7 @@ if (!localId) process.env.VECTOR_NO_T3 = '1';
 const monitor = await import('./monitor/src/server.js');
 function overview() {
   const { snapshot, active, history } = monitor.currentSample();
-  return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId),
+  return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId), gateway: gateway ? 'https://' + gateway : null,
     history: history.map(({ ts, cpuPct, memPct }) => ({ ts, cpuPct, memPct })) };
 }
 if (process.env.NO_BACKGROUND !== '1') monitor.subscribeAlerts(notifier.record);
@@ -94,7 +98,7 @@ const signedIn = (req) => isLocal(req) || viaProxy(req) || same(req.headers.cook
 // Refusing unknown Host names stops another website reaching this server through DNS rebinding.
 // A listed proxy (the Cloudflare tunnel) passes on its own public name. It has already signed its visitors in, so they need no key.
 const viaProxy = (req) => PROXIES.includes(req.socket.remoteAddress.replace(/^::ffff:/, ''));
-const isHttps = (req) => viaProxy(req) && req.headers['x-forwarded-proto'] === 'https';
+const isHttps = (req) => (viaProxy(req) || (gateway && req.headers.host?.toLowerCase() === gateway)) && req.headers['x-forwarded-proto'] === 'https';
 const hostOk = (req) => viaProxy(req) || [...HOSTS, 'localhost'].some((h) => req.headers.host === `${h}:${PORT}`);
 
 const row = (id) => {
@@ -193,7 +197,7 @@ const api = {
     return out;
   },
   'POST /api/run/resume': () => { orchestrator.resume(); return { ok: true }; },
-  'GET /api/grok': () => ({ key: grokKey, url: publicUrl() && `${publicUrl()}/mcp` }),
+  'GET /api/grok': () => ({ key: grokKey, url: gateway ? 'https://' + gateway + '/mcp' : publicUrl() && `${publicUrl()}/mcp` }),
   'POST /api/grok/test': async () => { await notifier.test(); return { ok: true }; },
   'POST /api/t3/finish': async (b) => { await connectT3(new URL(text(b.url)).searchParams); return { ok: true }; },
   'POST /api/t3/disconnect': async () => { mcp.disconnect(); await machines.refresh({ full: true }); return { ok: true }; },
@@ -234,7 +238,13 @@ async function handle(req, res) {
   res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
-  if (!hostOk(req)) return send(421, { error: 'Unknown host' });
+  if (gateway && req.headers.host?.toLowerCase() === gateway) {
+    if (!isLocal(req) && !process.env.APM_TRUST_PROXY.split(',').map((s) => s.trim()).includes(req.socket.remoteAddress.replace(/^::ffff:/, '')))
+      return send(421, { error: 'Unknown proxy' });
+    if (req.headers['x-forwarded-proto'] !== 'https') return send(403, { error: 'HTTPS required' });
+    if (!['/mcp', '/hooks/answer'].includes(url.pathname) && !url.pathname.startsWith('/api/companion/'))
+      return send(404, { error: 'Not found' });
+  } else if (!hostOk(req)) return send(421, { error: 'Unknown host' });
   if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
 
   if (url.pathname === '/mcp' || url.pathname === '/hooks/answer') return fromGrok(req, url.pathname, send);

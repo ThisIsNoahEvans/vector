@@ -182,10 +182,10 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
       try {
         const { code, expiresAt } = await call('/api/auth/pair', { label: name.value.trim() });
         if (!$('#pairing').open) return;
-        const url = location.protocol === 'https:' ? location.origin : 'https://your-vector-host';
+        const url = fleet?.gateway || (location.protocol === 'https:' ? location.origin : 'https://your-vector-host');
         dialog('Pair ' + name.value.trim(), h('p', {}, 'On the other machine, open the Vector folder with Node 24 installed and run'),
           h('pre', {}, 'npm run collector -- ' + url),
-          location.protocol !== 'https:' && h('p', { class: 'warn' }, 'Replace the URL with this hub’s HTTPS address. Localhost only works on the hub.'),
+          !fleet?.gateway && location.protocol !== 'https:' && h('p', { class: 'warn' }, 'Replace the URL with this hub’s HTTPS address. Localhost only works on the hub.'),
           h('p', {}, 'Enter this single-use code when prompted. It expires at ' + new Date(expiresAt).toLocaleTimeString() + '.'),
           h('code', { class: 'v-code' }, code), h('p', {}, 'Keep the collector running. To reconnect later, run ', h('code', {}, 'npm run collector'), '.'));
       } catch (e) { problem.textContent = e.message; submit.disabled = false; }

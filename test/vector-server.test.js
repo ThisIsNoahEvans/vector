@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   await new Promise((resolve) => free.close(resolve));
   const host = 'http://127.0.0.1:' + port;
   const hub = spawn(process.execPath, ['server.js'], { cwd: join(import.meta.dirname, '..'),
-    env: { PATH: process.env.PATH, HOME: dir, PORT: String(port), NO_BACKGROUND: '1',
+    env: { PATH: process.env.PATH, HOME: dir, PORT: String(port), NO_BACKGROUND: '1', VECTOR_GATEWAY: 'bots.example.org',
       T3CODE_HOME: join(dir, 't3'), DATA_DIR: dir, APM_HISTORY: 'off' } });
   t.after(async () => {
     if (hub.exitCode === null && !hub.signalCode) { hub.kill(); await once(hub, 'exit'); }
@@ -41,6 +42,16 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   const request = (path, data, headers = {}) => fetch(host + path, { method: data ? 'POST' : 'GET',
     headers: { 'content-type': 'application/json', origin: host, ...headers }, body: JSON.stringify(data) });
   const overview = () => request('/api/overview').then((r) => r.json());
+  const gatewayGet = (path, proto) => new Promise((resolve, reject) => {
+    const req = httpRequest(host + path, { headers: { host: 'bots.example.org', 'x-forwarded-proto': proto } },
+      (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(await gatewayGet('/api/state', 'https'), 404);
+  assert.equal(await gatewayGet('/api/companion/commands', 'http'), 403);
+  assert.equal(await gatewayGet('/api/companion/commands', 'https'), 401);
+  assert.equal(await gatewayGet('/mcp', 'https'), 405);
   const first = await overview();
   assert.equal(first.t3Installed, false);
   assert.equal(first.hosts[0].id, 'local');

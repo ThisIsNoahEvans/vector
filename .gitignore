@@ -9,3 +9,4 @@ node_modules/
 *.key
 __pycache__/
 *.tgz
+dist/

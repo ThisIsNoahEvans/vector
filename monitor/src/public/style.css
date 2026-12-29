@@ -1091,7 +1091,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .vector-inspector .rail { height: calc(100dvh - 46px); }
 .vector-inspector[data-theme="light"] { --bg:#f4f6fa; --text:#17223b; --accent:#3454d4; --line:#dce2ed; }
 @media (max-width: 540px) {
-  .vector-inspector .vector-links { padding: 0 10px; gap: 12px; }
+  .vector-inspector .vector-links { padding: 0 8px; gap: 8px; }
   .vector-links a { font-size: 12px; }
   .vector-links a:first-child { font-size: 0; gap: 0; }
 }
