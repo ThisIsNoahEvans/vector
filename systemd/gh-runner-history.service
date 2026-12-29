@@ -1,0 +1,9 @@
+[Unit]
+Description=Sample runner resources and GitHub job timings
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/actions-runner/ci_history.py
+TimeoutStartSec=55s
+UMask=0077
+Nice=10
