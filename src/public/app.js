@@ -1,4 +1,4 @@
-import { queuePanel, standbyReason } from './runnerQueue.js';
+import { historyPanel, queuePanel, standbyReason } from './runnerQueue.js';
 // Agent PC Monitor — Core telemetry engine, SSE stream, views & interactive inspectors.
 import { actionsEnabled, confirmDialog, invokeAction, onActionsReady, restartRunner, stopProcess, toast } from './actions.js';
 import { bindSparkHover, sparkShell, updateSpark } from './charts.js';
@@ -657,6 +657,7 @@ function renderRunners(rd, force = false) {
     }
     setHtml($('runners-alerts'), queuePanel(runners, rd.pools, true) + banners.join(''));
 
+    setHtml($('ci-history'), historyPanel(runners, rd.pools));
     const issueCount = runners.filter(runnerIssue).length;
     const issBtn = document.querySelector('#runners-filter button[data-f="issues"]');
     if (issBtn) issBtn.innerHTML = `Issues<span class="n num">${issueCount}</span>`;

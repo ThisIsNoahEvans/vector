@@ -48,3 +48,29 @@ test('show shared runs once, keep pool counts separate and expire stale data', (
   assert.match(queuePanel(runners, {}), /Queue unavailable/);
   assert.doesNotMatch(queuePanel(runners.slice(1), pools, true, 110000), /demo/);
 });
+
+test('workload mix and seven-day host report travel with the queue', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'apm-history-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const queue = { at: 123, queued: 5, heavy: 1, light: 2 };
+  await writeFile(join(dir, 'ci-queue.json'), JSON.stringify(queue));
+  await writeFile(join(dir, '.ci-history.json'), JSON.stringify({ at: 123, days: Array(7).fill({ jobs: 5 }) }));
+  const result = await readScale(dir, dir);
+  assert.deepEqual(result.queue, queue);
+  assert.equal(result.history.days[0].jobs, 5);
+});
+
+test('history isolates hosts, shows measured zeros and flags missing or stale reports', async () => {
+  const { historyPanel } = await import('../src/public/runnerQueue.js');
+  const day = { jobs: 4, wait: 0, duration: 61, samples: 5, memory: 2.5, load: 1, cores: null };
+  const pools = { peer: { history: { at: 100, days: [day], classes: { heavy: day } },
+    queue: { at: 100, queued: 4, heavy: 2, light: 1 } } };
+  const runners = [{ pcId: 'peer', host: '<remote>' }];
+  const html = historyPanel(runners, pools, 300000);
+  assert.match(html, /out of date/);
+  assert.match(html, /0s<\/td><td>1m 1s/);
+  assert.match(html, /Browser \/ E2E/);
+  assert.doesNotMatch(html, /<remote>|This PC/);
+  assert.match(historyPanel([{}], pools), /unavailable/);
+  assert.match(queuePanel(runners, pools, true, 110000), /2 browser \/ E2E · 1 light scans · 1 standard/);
+});

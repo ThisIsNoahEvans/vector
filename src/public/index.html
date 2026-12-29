@@ -250,6 +250,11 @@
               <div class="head-controls"><div class="seg" id="runners-filter" role="group" aria-label="Filter runners"><button type="button" data-f="all" class="active" aria-pressed="true">All</button><button type="button" data-f="busy" aria-pressed="false">Busy</button><button type="button" data-f="issues" aria-pressed="false">Issues</button></div></div>
             </div>
             <div id="runners-alerts"></div>
+            <details class="ci-history">
+              <summary>CI performance · last 7 days</summary>
+              <p>Start p95 is the time by which 95% of sampled jobs started after creation, including dependency waits. CPU and RAM cover runner services. Host load covers the whole machine.</p>
+              <div id="ci-history"></div>
+            </details>
             <div id="runners-grid" class="rows runners-list"></div>
           </section>
 
