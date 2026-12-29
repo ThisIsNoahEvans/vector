@@ -9,6 +9,10 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 GRACE = 300
+ORG = os.environ.get("VECTOR_CI_ORG", "")
+PREFIX = os.environ.get("VECTOR_RUNNER_PREFIX", "runner-")
+if not re.fullmatch(r"[a-zA-Z0-9_-]+", PREFIX):
+    raise ValueError("Invalid VECTOR_RUNNER_PREFIX")
 
 
 def identity(stream):
@@ -20,7 +24,7 @@ def identity(stream):
     job = {x["k"]: x["v"] for x in context["job"]["d"]}
     repo = github["repository"]
     check = job["check_run_id"]
-    if not re.fullmatch(r"DevonportHighSchoolForBoys/[A-Za-z0-9_-][\w.-]*", repo):
+    if not ORG or not re.fullmatch(re.escape(ORG) + r"/[A-Za-z0-9_-][\w.-]*", repo):
         raise ValueError("unexpected repository")
     if not 0 < check < 2**53 or check != int(check):
         raise ValueError("invalid job id")
@@ -41,7 +45,7 @@ def finished(job, key, config, now):
 def worker(proc):
     exe = Path(os.readlink(proc / "exe"))
     name = exe.parent.parent.name
-    if not re.fullmatch("dhsb-[0-9]+", name) or exe != (ROOT / name / "bin/Runner.Worker").resolve():
+    if not re.fullmatch(re.escape(PREFIX) + "[0-9]+", name) or exe != (ROOT / name / "bin/Runner.Worker").resolve():
         return None
     if not (proc / "cgroup").read_text().strip().endswith(f"/gh-runner@{name}.service"):
         return None

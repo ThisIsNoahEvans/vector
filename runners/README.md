@@ -50,13 +50,16 @@ Then check two ticks, and what is held now:
 
 ## Give queued CI first use of available space
 
-On ubuntu-pc the ci-queue timer samples GitHub every 15 seconds. The local app checks the count at dispatch. The server receives only its own eligible count, workload counts and timestamp over SSH. Neither machine stops running agents or drops the memory reserved for recent starts. Each autoscaler keeps idle runners while demand exists and can start its usual maximum step when demand exceeds idle capacity, subject to all existing resource limits.
+This optional integration uses a GitHub organisation and one or two Linux hosts. Set `VECTOR_CI_ORG` to the organisation login for the sampler, history and watchdog. The watchdog ignores jobs outside that organisation. Set `VECTOR_RUNNER_PREFIX` to the local directory prefix before the runner number (default `runner-`). The queue sampler reads `VECTOR_CI_HOST` (default local hostname) and `VECTOR_CI_PEER_LABEL` (default `server`). Leave `CI_QUEUE_PEER` empty to skip remote delivery. Supply the settings in the service environment on each machine. Adjust the sample patch context to your runner names before applying it.
+
+
+On the hub the ci-queue timer samples GitHub every 15 seconds. The local app checks the count at dispatch. The server receives only its own eligible count, workload counts and timestamp over SSH. Neither machine stops running agents or drops the memory reserved for recent starts. Each autoscaler keeps idle runners while demand exists and can start its usual maximum step when demand exceeds idle capacity, subject to all existing resource limits.
 
 This is a lower bound. The sampler refreshes the first two pages of repositories alternately, checks the three most recently pushed repositories, revisits active projects and rotates through older ones. It reads up to 20 runs per repository and the first 100 jobs of up to five active runs per tick. Scheduled jobs and large bursts can take longer to appear. Both hosts can count the same shared job. The sampler uses at most 12 core requests per tick and skips sampling below 500 remaining. Cached job counts expire after 60 seconds. Both consumers ignore samples aged 90 seconds or more, reverting to local decisions.
 
 Run `python3 -B runners/test_queue.py` and `npm test`. On each runner host back up autoscale.py, apply `patch --fuzz=0 -o candidate.py autoscale.py < queue.patch` once, and run `python3 -B check_queue.py candidate.py` with simulate.py and ci_queue.py alongside the check script. Install ci_queue.py beside autoscale.py and atomically replace autoscale.py with the tested copy. Keep the original mode. No runner restart is needed.
 
-On ubuntu-pc set CI_QUEUE_PEER in ~/.config/issue-triage/ci-queue to the trusted SSH target used for the server. Install both ci-queue units from systemd/ under ~/.config/systemd/user/, reload the user daemon and enable --now ci-queue.timer. Verify the counts in the service journal and the age of /run/user/$UID/issue-triage/ci-queue.json on both hosts. To roll back, disable --now the timer and restore the backed-up autoscalers. Triage resumes its normal policy when the last sample expires.
+On the hub set CI_QUEUE_PEER in ~/.config/issue-triage/ci-queue to the trusted SSH target used for the server. Install both ci-queue units from systemd/ under ~/.config/systemd/user/, reload the user daemon and enable --now ci-queue.timer. Verify the counts in the service journal and the age of /run/user/$UID/issue-triage/ci-queue.json on both hosts. To roll back, disable --now the timer and restore the backed-up autoscalers. Triage resumes its normal policy when the last sample expires.
 
 ## Recover stranded jobs and limit the whole runner slice
 

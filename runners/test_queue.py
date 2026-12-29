@@ -5,13 +5,15 @@ from pathlib import Path
 from ci_queue import publish, queued, mix
 from workloads import capacity, classify
 from sample_queue import sample
+from unittest.mock import patch
 
 
 class QueueTests(unittest.TestCase):
+    @patch("sample_queue.HOSTS", ("primary", "server"))
     def test_scope_and_recovery(self):
         state = {"tick": 0, "active": {}, "counts": {}}
         jobs = [{"status": "queued", "labels": labels} for labels in [
-            ["SELF-hosted"], ["self-hosted", "server"], ["self-hosted", "Linux", "ubuntu-pc"],
+            ["SELF-hosted"], ["self-hosted", "server"], ["self-hosted", "Linux", "primary"],
             ["ubuntu-latest"], ["self-hosted", "macOS"], ["self-hosted", "server", "docker"]]]
         jobs.append({"status": "in_progress", "labels": ["self-hosted"]})
 

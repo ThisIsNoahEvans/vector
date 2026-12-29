@@ -9,7 +9,7 @@ import subprocess
 import time
 
 import runner_memory
-from runner_watchdog import identity, github
+from runner_watchdog import identity, github, PREFIX
 from workloads import classify
 
 ROOT = Path(__file__).resolve().parent
@@ -45,7 +45,7 @@ def record(db, job, agents):
 def discover(db, now):
     # Bound initial backfill to one day. Parse each worker header once, newest first.
     known = {row[0] for row in db.execute("SELECT path FROM logs")}
-    files = sorted(ROOT.glob("dhsb-*/_diag/Worker_*.log"), key=lambda f: f.name, reverse=True)
+    files = sorted(ROOT.glob(PREFIX + "*/_diag/Worker_*.log"), key=lambda f: f.name, reverse=True)
     remaining = 40
     for f in files:
         if remaining == 0:
@@ -124,7 +124,7 @@ def summary(db, now):
 
 def main():
     now = int(time.time())
-    agents = {json.loads(f.read_text(encoding="utf-8-sig"))["agentName"] for f in ROOT.glob("dhsb-*/.runner")}
+    agents = {json.loads(f.read_text(encoding="utf-8-sig"))["agentName"] for f in ROOT.glob(PREFIX + "*/.runner")}
     with sqlite3.connect(ROOT / ".ci-history.sqlite") as db:
         setup(db)
         for table, col, retention in [("jobs", "ended", 7), ("samples", "at", 7), ("logs", "at", 2)]:
