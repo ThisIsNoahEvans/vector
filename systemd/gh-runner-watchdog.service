@@ -2,6 +2,7 @@
 Description=Recover CI workers still running after GitHub ended their job
 
 [Service]
+EnvironmentFile=-%h/.config/issue-triage/ci-queue
 Type=oneshot
 ExecStart=/usr/bin/python3 -B %h/actions-runner/runner_watchdog.py
 TimeoutStartSec=4min

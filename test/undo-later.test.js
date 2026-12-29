@@ -5,7 +5,7 @@ import { issue, openPage } from './page.js';
 for (const [count, on, sizes] of [[201, true, [200, 1]], [400, false, [200, 200]]]) {
   test(`undo splits a Later decision on ${count} issues into accepted batches`, async () => {
     const page = await openPage({ issues: Array.from({ length: count }, (_, i) => issue(i + 1, { later: !on })) });
-    if (!on) page.$$('#tabs button')[1].click();
+    if (!on) await page.go('later');
     page.$('.group input').click();
     page.button(on ? 'Later' : 'Back to Decide', page.$('.detail')).click();
     await page.settle();

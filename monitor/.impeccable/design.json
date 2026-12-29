@@ -1,0 +1,455 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T01:55:02.317744+00:00",
+  "title": "Design System: Agent PC Monitor",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "Page",
+        "canonical": "#111213",
+        "tonalRamp": [
+          "oklch(15% 0.001 248)",
+          "oklch(27% 0.001 248)",
+          "oklch(39% 0.002 248)",
+          "oklch(51% 0.002 248)",
+          "oklch(63% 0.003 248)",
+          "oklch(75% 0.002 248)",
+          "oklch(87% 0.002 248)",
+          "oklch(95% 0.001 248)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail",
+        "canonical": "#161719",
+        "tonalRamp": [
+          "oklch(15% 0.001 264)",
+          "oklch(27% 0.002 264)",
+          "oklch(39% 0.003 264)",
+          "oklch(51% 0.004 264)",
+          "oklch(63% 0.004 264)",
+          "oklch(75% 0.004 264)",
+          "oklch(87% 0.003 264)",
+          "oklch(95% 0.002 264)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#1a1b1d",
+        "tonalRamp": [
+          "oklch(15% 0.001 264)",
+          "oklch(27% 0.002 264)",
+          "oklch(39% 0.003 264)",
+          "oklch(51% 0.003 264)",
+          "oklch(63% 0.004 264)",
+          "oklch(75% 0.003 264)",
+          "oklch(87% 0.003 264)",
+          "oklch(95% 0.002 264)"
+        ]
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Control",
+        "canonical": "#242629",
+        "tonalRamp": [
+          "oklch(15% 0.002 258)",
+          "oklch(27% 0.003 258)",
+          "oklch(39% 0.004 258)",
+          "oklch(51% 0.005 258)",
+          "oklch(63% 0.006 258)",
+          "oklch(75% 0.005 258)",
+          "oklch(87% 0.004 258)",
+          "oklch(95% 0.003 258)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "#2c2f33",
+        "tonalRamp": [
+          "oklch(15% 0.003 256)",
+          "oklch(27% 0.004 256)",
+          "oklch(39% 0.005 256)",
+          "oklch(51% 0.007 256)",
+          "oklch(63% 0.008 256)",
+          "oklch(75% 0.007 256)",
+          "oklch(87% 0.005 256)",
+          "oklch(95% 0.005 256)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#2a2c30",
+        "tonalRamp": [
+          "oklch(15% 0.002 264)",
+          "oklch(27% 0.004 264)",
+          "oklch(39% 0.005 264)",
+          "oklch(51% 0.006 264)",
+          "oklch(63% 0.008 264)",
+          "oklch(75% 0.006 264)",
+          "oklch(87% 0.005 264)",
+          "oklch(95% 0.004 264)"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Input border",
+        "canonical": "#3f4348",
+        "tonalRamp": [
+          "oklch(15% 0.003 254)",
+          "oklch(27% 0.005 254)",
+          "oklch(39% 0.007 254)",
+          "oklch(51% 0.008 254)",
+          "oklch(63% 0.010 254)",
+          "oklch(75% 0.008 254)",
+          "oklch(87% 0.007 254)",
+          "oklch(95% 0.005 254)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Text",
+        "canonical": "#ececec",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(27% 0.000 90)",
+          "oklch(39% 0.000 90)",
+          "oklch(51% 0.000 90)",
+          "oklch(63% 0.000 90)",
+          "oklch(75% 0.000 90)",
+          "oklch(87% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "text-2": {
+        "role": "neutral",
+        "displayName": "Secondary text",
+        "canonical": "#c6c8cb",
+        "tonalRamp": [
+          "oklch(15% 0.001 258)",
+          "oklch(27% 0.002 258)",
+          "oklch(39% 0.003 258)",
+          "oklch(51% 0.004 258)",
+          "oklch(63% 0.005 258)",
+          "oklch(75% 0.004 258)",
+          "oklch(87% 0.003 258)",
+          "oklch(95% 0.003 258)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted text",
+        "canonical": "#a0a4a9",
+        "tonalRamp": [
+          "oklch(15% 0.003 254)",
+          "oklch(27% 0.004 254)",
+          "oklch(39% 0.006 254)",
+          "oklch(51% 0.007 254)",
+          "oklch(63% 0.009 254)",
+          "oklch(75% 0.007 254)",
+          "oklch(87% 0.006 254)",
+          "oklch(95% 0.005 254)"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint text",
+        "canonical": "#8d9197",
+        "tonalRamp": [
+          "oklch(15% 0.003 258)",
+          "oklch(27% 0.005 258)",
+          "oklch(39% 0.007 258)",
+          "oklch(51% 0.008 258)",
+          "oklch(63% 0.010 258)",
+          "oklch(75% 0.008 258)",
+          "oklch(87% 0.007 258)",
+          "oklch(95% 0.005 258)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent blue",
+        "canonical": "#8bb8ff",
+        "tonalRamp": [
+          "oklch(15% 0.036 259)",
+          "oklch(27% 0.055 259)",
+          "oklch(39% 0.074 259)",
+          "oklch(51% 0.094 259)",
+          "oklch(63% 0.113 259)",
+          "oklch(75% 0.094 259)",
+          "oklch(87% 0.074 259)",
+          "oklch(95% 0.061 259)"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "Text on accent",
+        "canonical": "#0e1a2e",
+        "tonalRamp": [
+          "oklch(15% 0.014 260)",
+          "oklch(27% 0.021 260)",
+          "oklch(39% 0.028 260)",
+          "oklch(51% 0.036 260)",
+          "oklch(63% 0.043 260)",
+          "oklch(75% 0.036 260)",
+          "oklch(87% 0.028 260)",
+          "oklch(95% 0.023 260)"
+        ]
+      },
+      "ok": {
+        "role": "secondary",
+        "displayName": "Online green",
+        "canonical": "#4cc38a",
+        "tonalRamp": [
+          "oklch(15% 0.043 159)",
+          "oklch(27% 0.066 159)",
+          "oklch(39% 0.089 159)",
+          "oklch(51% 0.113 159)",
+          "oklch(63% 0.136 159)",
+          "oklch(75% 0.113 159)",
+          "oklch(87% 0.089 159)",
+          "oklch(95% 0.074 159)"
+        ]
+      },
+      "warn": {
+        "role": "secondary",
+        "displayName": "Warning amber",
+        "canonical": "#f0b440",
+        "tonalRamp": [
+          "oklch(15% 0.045 80)",
+          "oklch(27% 0.070 80)",
+          "oklch(39% 0.095 80)",
+          "oklch(51% 0.120 80)",
+          "oklch(63% 0.145 80)",
+          "oklch(75% 0.120 80)",
+          "oklch(87% 0.095 80)",
+          "oklch(95% 0.079 80)"
+        ]
+      },
+      "bad": {
+        "role": "secondary",
+        "displayName": "Critical red",
+        "canonical": "#ff8078",
+        "tonalRamp": [
+          "oklch(15% 0.049 25)",
+          "oklch(27% 0.076 25)",
+          "oklch(39% 0.103 25)",
+          "oklch(51% 0.129 25)",
+          "oklch(63% 0.156 25)",
+          "oklch(75% 0.129 25)",
+          "oklch(87% 0.103 25)",
+          "oklch(95% 0.085 25)"
+        ]
+      },
+      "meter": {
+        "role": "tertiary",
+        "displayName": "Meter blue",
+        "canonical": "#7f9cc9",
+        "tonalRamp": [
+          "oklch(15% 0.023 259)",
+          "oklch(27% 0.036 259)",
+          "oklch(39% 0.049 259)",
+          "oklch(51% 0.062 259)",
+          "oklch(63% 0.074 259)",
+          "oklch(75% 0.062 259)",
+          "oklch(87% 0.049 259)",
+          "oklch(95% 0.040 259)"
+        ]
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "Meter track",
+        "canonical": "#33363b",
+        "tonalRamp": [
+          "oklch(15% 0.003 261)",
+          "oklch(27% 0.005 261)",
+          "oklch(39% 0.006 261)",
+          "oklch(51% 0.008 261)",
+          "oklch(63% 0.010 261)",
+          "oklch(75% 0.008 261)",
+          "oklch(87% 0.006 261)",
+          "oklch(95% 0.005 261)"
+        ]
+      },
+      "cpu": {
+        "role": "tertiary",
+        "displayName": "CPU series",
+        "canonical": "#338ced",
+        "tonalRamp": [
+          "oklch(15% 0.053 254)",
+          "oklch(27% 0.081 254)",
+          "oklch(39% 0.110 254)",
+          "oklch(51% 0.139 254)",
+          "oklch(63% 0.168 254)",
+          "oklch(75% 0.139 254)",
+          "oklch(87% 0.110 254)",
+          "oklch(95% 0.091 254)"
+        ]
+      },
+      "mem": {
+        "role": "tertiary",
+        "displayName": "RAM series",
+        "canonical": "#e76624",
+        "tonalRamp": [
+          "oklch(15% 0.055 44)",
+          "oklch(27% 0.086 44)",
+          "oklch(39% 0.116 44)",
+          "oklch(51% 0.146 44)",
+          "oklch(63% 0.177 44)",
+          "oklch(75% 0.146 44)",
+          "oklch(87% 0.116 44)",
+          "oklch(95% 0.096 44)"
+        ]
+      },
+      "gpu": {
+        "role": "tertiary",
+        "displayName": "GPU series",
+        "canonical": "#00a888",
+        "tonalRamp": [
+          "oklch(15% 0.039 173)",
+          "oklch(27% 0.061 173)",
+          "oklch(39% 0.082 173)",
+          "oklch(51% 0.104 173)",
+          "oklch(63% 0.126 173)",
+          "oklch(75% 0.104 173)",
+          "oklch(87% 0.082 173)",
+          "oklch(95% 0.068 173)"
+        ]
+      },
+      "disk": {
+        "role": "tertiary",
+        "displayName": "Disk series",
+        "canonical": "#9887ef",
+        "tonalRamp": [
+          "oklch(15% 0.047 289)",
+          "oklch(27% 0.073 289)",
+          "oklch(39% 0.099 289)",
+          "oklch(51% 0.124 289)",
+          "oklch(63% 0.150 289)",
+          "oklch(75% 0.124 289)",
+          "oklch(87% 0.099 289)",
+          "oklch(95% 0.081 289)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "View name"
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Section and panel names"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Rows and values"
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Context lines"
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Paths, devices and keys"
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay",
+        "value": "0 16px 40px rgba(0, 0, 0, 0.45)",
+        "purpose": "Sheets, drawers and tooltips"
+      }
+    ],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "icon-rail",
+        "value": "1100px"
+      },
+      {
+        "name": "bottom-nav",
+        "value": "760px"
+      },
+      {
+        "name": "smallest-phones",
+        "value": "360px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Routine action",
+      "html": "<button class=\"ds-button\">Rescan</button>",
+      "css": ".ds-button{font:550 15px \"Mona Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;min-height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--surface-2,#242629);color:var(--text,#ececec)}.ds-button:hover{background:var(--hover,#2c2f33)}.ds-button:focus-visible{outline:2px solid var(--accent,#8bb8ff);outline-offset:2px}"
+    },
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "primary",
+      "description": "Main action in a dialog",
+      "html": "<button class=\"ds-primary\">Save</button>",
+      "css": ".ds-primary{font:550 15px \"Mona Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;min-height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--accent,#8bb8ff);color:var(--on-accent,#0e1a2e)}.ds-primary:focus-visible{outline:2px solid var(--accent,#8bb8ff);outline-offset:2px}"
+    },
+    {
+      "name": "Selected view",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Rail navigation",
+      "html": "<button class=\"ds-tab\" aria-current=\"page\">Machine</button>",
+      "css": ".ds-tab{font:600 15px \"Mona Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;min-height:36px;padding:5px 10px;border:0;border-radius:8px;background:color-mix(in srgb,var(--accent,#8bb8ff) 15%,transparent);color:var(--text,#ececec)}.ds-tab:focus-visible{outline:2px solid var(--accent,#8bb8ff);outline-offset:2px}"
+    },
+    {
+      "name": "PC menu",
+      "kind": "button",
+      "refersTo": "scope-switch",
+      "description": "Choose the PC in scope",
+      "html": "<button class=\"ds-scope\"><i></i>All PCs</button>",
+      "css": ".ds-scope{display:flex;align-items:center;gap:8px;font:550 15px \"Mona Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif;min-height:36px;padding:0 12px;border:0;border-radius:99px;background:var(--surface-2,#242629);color:var(--text,#ececec)}.ds-scope i{width:8px;height:8px;border-radius:50%;background:var(--ok,#4cc38a)}.ds-scope:focus-visible{outline:2px solid var(--accent,#8bb8ff);outline-offset:2px}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "One section of a view",
+      "html": "<section class=\"ds-card\">Processes</section>",
+      "css": ".ds-card{padding:18px;border-radius:12px;background:var(--surface,#1a1b1d);color:var(--text,#ececec);font:620 16px \"Mona Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif}"
+    }
+  ],
+  "narrative": {
+    "northStar": "What needs me, then why",
+    "overview": "Problems come first, then current state, then detail behind a tap. Each view scrolls as one page and is split into named sections.",
+    "keyCharacteristics": [
+      "One page, one scroll",
+      "Named sections in the URL",
+      "Colour only where it means something"
+    ],
+    "rules": [
+      {
+        "name": "The Pressure Rule",
+        "body": "Fleet meters turn amber at 85% and red at 95% after rounding.",
+        "section": "colors"
+      },
+      {
+        "name": "The Natural Height Rule",
+        "body": "Panels are never squeezed to the viewport and never scroll vertically inside the page.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do show a dash for missing measurements and 0% for measured zero.",
+      "Do say why a reading is missing."
+    ],
+    "donts": [
+      "Don't expose hub actions outside the hub's scope.",
+      "Don't rely on colour alone.",
+      "Don't nest cards."
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 [Unit]
-Description=Issue triage web app
+Description=Vector hub
 After=network-online.target t3code.service
 
 [Service]

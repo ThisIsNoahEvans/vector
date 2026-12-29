@@ -1,2 +1,12 @@
 data/
 node_modules/
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.log
+*.pem
+*.key
+__pycache__/
+*.tgz
+dist/

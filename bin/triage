@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Used by the orchestrator thread. Talks to the Issue Triage server on this PC.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { request } from 'node:http';
 
 const [action, a, ...rest] = process.argv.slice(2);
@@ -19,7 +21,13 @@ if (action === 'started') {
 }
 if (action === 'note' || action === 'ask') body.text = rest.join(' ');
 if (action === 'report') { body.text = ''; for await (const c of process.stdin.setEncoding('utf8')) body.text += c; }
-const url = process.env.TRIAGE_URL || 'http://127.0.0.1:4190';
+// Existing services may still use port 4190. Read only the loopback port, never a URL.
+let port = 4191;
+try {
+  const saved = readFileSync(join(process.env.DATA_DIR || join(import.meta.dirname, '../data'), 'hub-port'), 'utf8');
+  if (/^\d{1,5}$/.test(saved)) port = Number(saved);
+} catch { /* No local listener recorded yet. */ }
+const url = process.env.TRIAGE_URL || 'http://127.0.0.1:' + (process.env.PORT || port);
 // node:http, not fetch: fetch refuses port 4190, which is on the web's blocked-port list.
 const res = await new Promise((resolve, reject) => {
   const req = request(`${url}/api/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-triage': '1' } }, resolve);

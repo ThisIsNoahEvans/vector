@@ -2,14 +2,16 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
+import socket
 import subprocess
 import time
 
 from workloads import classify
 from ci_queue import PATH, publish
 
-ORG = "DevonportHighSchoolForBoys"
-HOSTS = ("ubuntu-pc", "server")
+ORG = os.environ.get("VECTOR_CI_ORG", "")
+HOSTS = (os.environ.get("VECTOR_CI_HOST", socket.gethostname()).lower(), os.environ.get("VECTOR_CI_PEER_LABEL", "server").lower())
 COMMON = {"self-hosted", "linux", "x64", "docker"}
 STATE = PATH.with_name("ci-scan.json")
 
@@ -78,6 +80,8 @@ def sample(state, now, fetch=api):
 
 
 def main():
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", ORG):
+        raise SystemExit("Set VECTOR_CI_ORG to the GitHub organisation that owns these runners")
     now = int(time.time())
     try:
         state = json.loads(STATE.read_text())
@@ -94,7 +98,9 @@ def main():
     tmp = STATE.with_suffix(".tmp")
     tmp.write_text(json.dumps(state))
     tmp.replace(STATE)
-    print(f"Queued self-hosted jobs eligible on Ubuntu PC {counts[0]}, server {counts[1]}", flush=True)
+    print(f"Eligible queued jobs on {HOSTS[0]} {counts[0]}, {HOSTS[1]} {counts[1]}", flush=True)
+    if not os.environ.get("CI_QUEUE_PEER"):
+        return
     subprocess.run(["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=4",
                     os.environ["CI_QUEUE_PEER"], "python3", "actions-runner/ci_queue.py",
                     str(counts[1]), str(now), str(state["heavy"][1]), str(state["light"][1])], timeout=8, check=True)

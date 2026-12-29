@@ -1,7 +1,18 @@
 {
-  "name": "issue-triage",
+  "name": "vector-t3",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
-  "scripts": { "doctor": "node bin/doctor.js", "start": "node server.js", "test": "node --test" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "doctor": "node bin/doctor.js",
+    "start": "node server.js",
+    "collector": "node bin/collector.js",
+    "test": "node --test",
+    "service": "node bin/service.js",
+    "release": "node bin/release.js",
+    "mcp": "node monitor/src/mcp/stdio.js"
+  },
+  "description": "A self-hosted issue queue, agent workspace and host monitor for T3 Code"
 }

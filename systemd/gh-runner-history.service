@@ -2,6 +2,7 @@
 Description=Sample runner resources and GitHub job timings
 
 [Service]
+EnvironmentFile=-%h/.config/issue-triage/ci-queue
 Type=oneshot
 ExecStart=/usr/bin/python3 -B %h/actions-runner/ci_history.py
 TimeoutStartSec=55s

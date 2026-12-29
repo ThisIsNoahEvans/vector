@@ -83,7 +83,7 @@ import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-BASE = [f"dhsb-{n}" for n in range(1, 9)]
+BASE = [f"runner-{n}" for n in range(1, 9)]
 RESERVE_GB = 5.0
 JOB_GB = 1.0
 YOUNG_JOB_GB = 0.75

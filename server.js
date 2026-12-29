@@ -1,3 +1,4 @@
+import './lib/environment.js';
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -6,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { openDb, listWork, getSettings, setSettings } from './lib/db.js';
 import { createSync } from './lib/sync.js';
 import { createJobs, scheduleApproval } from './lib/jobs.js';
-import { createMachines } from './lib/machines.js';
+import { hostOverview } from './lib/hosts.js';
+import { createMachines, localEnvironmentId } from './lib/machines.js';
 import { createLaunchFile, recentLaunches } from './lib/runners.js';
 import { createOrchestrator } from './lib/orchestrator.js';
 import { createNotifier } from './lib/notify.js';
@@ -19,11 +21,16 @@ import { createChanges } from './lib/changes.js';
 import * as gh from './lib/github.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+const collectorZip = join(ROOT, 'dist', 'vector-collector.zip');
 const DATA = process.env.DATA_DIR || join(ROOT, 'data');
-const PORT = Number(process.env.PORT || 4190);
+const PORT = Number(process.env.PORT || 4191);
 const HOSTS = (process.env.HOSTS || '127.0.0.1').split(',').map((h) => h.trim());
 const T3_LOCAL = process.env.T3_URL || 'http://127.0.0.1:3773';
 const PROXIES = (process.env.PROXIES || '').split(',').map((h) => h.trim()).filter(Boolean);
+// A public reverse proxy can offer a machine-only origin. Even a trusted
+// loopback proxy cannot reach owner routes through this hostname.
+const gateway = process.env.VECTOR_GATEWAY?.trim().toLowerCase();
+if (gateway && !/^[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?$/.test(gateway)) throw new Error('Use a hostname for VECTOR_GATEWAY');
 const SYNC_EVERY = 10 * 60_000;
 
 const db = openDb(join(DATA, 'triage.sqlite'));
@@ -32,19 +39,35 @@ let noteLaunches = () => {};
 const onChange = () => { rev += 1; noteLaunches(); };
 const changes = createChanges();
 const mcp = createMcp({ file: join(DATA, 't3-access.json'), onChange });
-const machines = createMachines({ mcp, onChange });
+// An empty machine can monitor itself while T3 is being installed.
+let localId;
+try { localId = localEnvironmentId(); } catch (err) {
+  if (err.code !== 'ENOENT') throw err;
+}
+const machines = createMachines({ mcp, onChange, localId: localId || null });
 const sync = createSync({ db, machines, onChange });
 const jobs = createJobs({ db, machines, onChange, tellOrchestrator: async (job, message) => orchestrator.tell(job, message) });
 const orchestrator = createOrchestrator({ db, jobs, machines, onChange });
 // Tells the CI runner autoscaler on this PC about agents that have just started. A test copy must not overwrite the live list.
-if (process.env.NO_BACKGROUND !== '1' && process.platform === 'linux') {
+if (localId && process.env.NO_BACKGROUND !== '1' && process.platform === 'linux') {
   noteLaunches = createLaunchFile({ read: () => recentLaunches(jobs.live(), machines.localId) });
   noteLaunches();
 }
 // The address the tunnel serves, learned from the owner's own signed-in visits.
 const publicUrl = () => db.prepare("SELECT value FROM settings WHERE key = 'publicUrl'").get()?.value ?? null;
-const notifier = createNotifier({ db, jobs, publicUrl, onChange });
-const grok = createGrok({ db, jobs, notifier });
+const notifier = createNotifier({ db, jobs, publicUrl, onChange,
+  botUrl: () => gateway ? 'https://' + gateway : publicUrl() });
+process.env.APM_DATA_DIR ||= join(DATA, 'monitor');
+process.env.APM_TRUST_PROXY ||= PROXIES.join(',');
+if (!localId) process.env.VECTOR_NO_T3 = '1';
+const monitor = await import('./monitor/src/server.js');
+function overview() {
+  const { snapshot, active, history } = monitor.currentSample();
+  return { ...hostOverview(snapshot, active), t3Installed: Boolean(localId), collectorAvailable: existsSync(collectorZip), gateway: gateway ? 'https://' + gateway : null,
+    history: history.map(({ ts, cpuPct, memPct }) => ({ ts, cpuPct, memPct })) };
+}
+if (process.env.NO_BACKGROUND !== '1') monitor.subscribeAlerts(notifier.record);
+const grok = createGrok({ db, jobs, notifier, overview, monitor: monitor.readTelemetry });
 let dispatchTimer;
 function dispatchSoon() {
   if (process.env.NO_BACKGROUND === '1' || dispatchTimer) return;
@@ -78,7 +101,7 @@ const signedIn = (req) => isLocal(req) || viaProxy(req) || same(req.headers.cook
 // Refusing unknown Host names stops another website reaching this server through DNS rebinding.
 // A listed proxy (the Cloudflare tunnel) passes on its own public name. It has already signed its visitors in, so they need no key.
 const viaProxy = (req) => PROXIES.includes(req.socket.remoteAddress.replace(/^::ffff:/, ''));
-const isHttps = (req) => viaProxy(req) && req.headers['x-forwarded-proto'] === 'https';
+const isHttps = (req) => (viaProxy(req) || (gateway && req.headers.host?.toLowerCase() === gateway)) && req.headers['x-forwarded-proto'] === 'https';
 const hostOk = (req) => viaProxy(req) || [...HOSTS, 'localhost'].some((h) => req.headers.host === `${h}:${PORT}`);
 
 const row = (id) => {
@@ -90,7 +113,7 @@ const row = (id) => {
 function state() {
   const { issues, jobs: list } = listWork(db, jobs.all());
   const { report, ...run } = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 1').get() ?? {};
-  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
+  return { rev, issues, jobs: list, run: run.id ? { ...run, report, link: run.thread_id && machines.threadUrl(machines.localId, run.thread_id) } : null, grok: { ...notifier.status(), publicUrl: gateway ? 'https://' + gateway : publicUrl() }, status: sync.status, settings: getSettings(db), accounts: routableAccounts(machines.all()),
     machines: machines.summary().map((m) => ({ ...m, room: jobs.roomOn(m.id, list) })), t3: { connected: mcp.connected(), expiresAt: mcp.expiresAt() } };
 }
 
@@ -127,6 +150,7 @@ const text = (v, max = 20_000) => {
 };
 
 const api = {
+  'GET /api/overview': overview,
   'GET /api/state': (_, q) => stateFor(q),
   'GET /api/issue': async (_, q) => { const r = row(q.get('id')); return gh.issueDetail(r.repo, r.number); },
   'GET /api/plan': (_, q) => jobs.plan(row(q.get('id')).id, q.get('env') || undefined),
@@ -176,7 +200,7 @@ const api = {
     return out;
   },
   'POST /api/run/resume': () => { orchestrator.resume(); return { ok: true }; },
-  'GET /api/grok': () => ({ key: grokKey, url: publicUrl() && `${publicUrl()}/mcp` }),
+  'GET /api/grok': () => ({ key: grokKey, url: gateway ? 'https://' + gateway + '/mcp' : publicUrl() && `${publicUrl()}/mcp` }),
   'POST /api/grok/test': async () => { await notifier.test(); return { ok: true }; },
   'POST /api/t3/finish': async (b) => { await connectT3(new URL(text(b.url)).searchParams); return { ok: true }; },
   'POST /api/t3/disconnect': async () => { mcp.disconnect(); await machines.refresh({ full: true }); return { ok: true }; },
@@ -190,7 +214,7 @@ async function connectT3(params) {
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['/index.html', '/app.js', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
+const FILES = new Set(['/index.html', '/app.js', '/workspace.js', '/workspace.css', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
 
 async function body(req) {
   let s = '';
@@ -198,11 +222,12 @@ async function body(req) {
   return JSON.parse(s || '{}');
 }
 
-const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Issue triage</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Issue triage</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
+const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vector</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Vector</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
 
 async function fromGrok(req, path, send) {
   if (req.method !== 'POST') return send(405, { error: 'Use POST' });
   if (!same(req.headers.authorization ?? '', `Bearer ${grokKey}`)) { await new Promise((r) => setTimeout(r, 1000)); return send(401, { error: 'Wrong or missing key' }); }
+  if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') return send(415, { error: 'Send JSON' });
   try {
     const m = await body(req);
     if (path === '/hooks/answer') return send(200, await grok.answer(m));
@@ -214,13 +239,21 @@ async function fromGrok(req, path, send) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const send = (code, data, type = 'application/json') => sendResponse(req, res, code, data, type);
-  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' https: data:; media-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-content-type-options', 'nosniff');
-  if (!hostOk(req)) return send(421, { error: 'Unknown host' });
+  if (gateway && req.headers.host?.toLowerCase() === gateway) {
+    if (!isLocal(req) && !process.env.APM_TRUST_PROXY.split(',').map((s) => s.trim()).includes(req.socket.remoteAddress.replace(/^::ffff:/, '')))
+      return send(421, { error: 'Unknown proxy' });
+    if (req.headers['x-forwarded-proto'] !== 'https') return send(403, { error: 'HTTPS required' });
+    if (!['/mcp', '/hooks/answer'].includes(url.pathname) && !url.pathname.startsWith('/api/companion/'))
+      return send(404, { error: 'Not found' });
+  } else if (!hostOk(req)) return send(421, { error: 'Unknown host' });
   if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(403, { error: 'Cross-site request refused' });
 
   if (url.pathname === '/mcp' || url.pathname === '/hooks/answer') return fromGrok(req, url.pathname, send);
+  if (url.pathname.startsWith('/api/companion/')) return monitor.handleRequest(req, res);
+  if (req.headers.authorization) return send(403, { error: 'Use the dashboard sign-in' });
   if (url.pathname === '/login') {
     let given = url.searchParams.get('key');
     if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1000) break; } given = new URLSearchParams(s).get('key'); }
@@ -239,6 +272,11 @@ async function handle(req, res) {
     return res.end();
   } else return send(401, { error: 'Sign in first' });
 
+  if (path === '/vector-collector.zip' && req.method === 'GET' && existsSync(collectorZip)) {
+    res.setHeader('content-disposition', 'attachment; filename="vector-collector.zip"');
+    return sendStatic(req, res, collectorZip, 'application/zip');
+  }
+
   if (path === '/t3/connect' && req.method === 'GET') {
     // T3 only sends sign-ins back to a localhost address. From another device that page will not load, and its address is pasted into Settings.
     const base = isLocal(req) ? T3_LOCAL : (await run('t3', ['mcp', 'url'])).trim().replace(/\/mcp$/, '');
@@ -246,7 +284,7 @@ async function handle(req, res) {
     return res.end();
   }
   if (path === '/t3/callback' && req.method === 'GET') {
-    try { await connectT3(url.searchParams); } catch (e) { return send(400, `<!doctype html><meta charset="utf-8"><title>Issue triage</title><p>${e.message.replace(/[<&]/g, '')} <a href="/">Back to Issue triage</a>`, TYPES['.html']); }
+    try { await connectT3(url.searchParams); } catch (e) { return send(400, `<!doctype html><meta charset="utf-8"><title>Vector</title><p>${e.message.replace(/[<&]/g, '')} <a href="/">Back to Vector</a>`, TYPES['.html']); }
     res.writeHead(303, { location: '/' });
     return res.end();
   }
@@ -256,7 +294,18 @@ async function handle(req, res) {
     onChange();
   }
   const fn = api[`${req.method} ${path}`];
-  if (!fn) return send(404, { error: 'Not found' });
+  if (!fn) {
+    // The inspector shares this listener. Keep its assets under /inspect/ and
+    // route only its own API paths. Never forward arbitrary paths or /mcp.
+    if (path.startsWith('/inspect/') && req.method === 'GET') {
+      const asset = path.slice('/inspect'.length);
+      if (!/^\/(?:[a-zA-Z0-9.-]+)?$/.test(asset)) return send(404, { error: 'Not found' });
+      req.url = asset + url.search;
+    } else if (!/^\/(?:api\/(?:actions|alerts|auth|docker|fleet|forecasts|health|history|limits|push|runners|stats|storage|stream|timeline|usage|worktrees)(?:\/|$)|icons\/|manifest\.webmanifest$)/.test(path)) {
+      return send(404, { error: 'Not found' });
+    }
+    return monitor.handleRequest(req, res, { owner: true });
+  }
   // A custom header cannot be sent cross-site without permission this server never gives.
   if (req.method === 'POST' && req.headers['x-triage'] !== '1') return send(403, { error: 'Missing request header' });
   try { send(200, await fn(req.method === 'POST' ? await body(req) : null, url.searchParams)); } catch (e) { send(400, { error: e.message }); }
@@ -265,12 +314,18 @@ async function handle(req, res) {
 for (const host of HOSTS) {
   http.createServer((req, res) => handle(req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); }))
     .on('error', (e) => { console.error(`${host}: ${e.message}`); if (host === '127.0.0.1') process.exit(1); }) // the LAN address may change; keep serving this PC
-    .listen(PORT, host, () => console.log(`http://${host}:${PORT}`));
+    .listen(PORT, host, () => {
+      if (host === '127.0.0.1') writeFileSync(join(DATA, 'hub-port'), String(PORT), { mode: 0o600 });
+      console.log(`http://${host}:${PORT}`);
+    });
 }
 
 const loop = async (fn, ms) => { for (;;) { try { await fn(); } catch (e) { console.error(e); } await new Promise((r) => setTimeout(r, ms)); } };
 if (process.env.NO_BACKGROUND !== '1') {
-  loop(() => sync.sync(), SYNC_EVERY);
-  loop(() => orchestrator.monitor(), 60_000);
-  loop(async () => { await machines.refresh(); await jobs.supervise(); await orchestrator.supervise(); jobs.pump(); await notifier.flush(); }, 30_000);
+  if (localId) {
+    loop(() => sync.sync(), SYNC_EVERY);
+    loop(() => orchestrator.monitor(), 60_000);
+    loop(async () => { await machines.refresh(); await jobs.supervise(); await orchestrator.supervise(); jobs.pump(); }, 30_000);
+  }
+  loop(() => notifier.flush(), 30_000);
 }

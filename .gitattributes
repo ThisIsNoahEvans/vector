@@ -1,0 +1,9 @@
+# Source releases omit checkout-specific agent instructions and internal build metadata.
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore
+/.github export-ignore
+/monitor/.github export-ignore
+/monitor/.impeccable export-ignore
+
+# Blank context lines in unified patches consist of one required space.
+*.patch -whitespace
