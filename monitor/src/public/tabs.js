@@ -132,7 +132,7 @@ function applyChrome() {
   const dot = document.getElementById('scope-dot');
   if (dot) dot.className = `sdot ${pc ? pc.status : pcs.every((p) => p.status === 'online') ? 'online' : 'stale'}`;
   const titleEl = document.getElementById('view-title');
-  if (titleEl) titleEl.textContent = TITLES[current];
+  if (titleEl) titleEl.textContent = !isMulti() && pc ? TITLES[current] + ' · ' + pcName(pc) : TITLES[current];
   document.title = isMulti() && crumb?.textContent ? `${TITLES[current]} · ${crumb.textContent} · Vector` : 'Vector';
   renderScopeSelector();
   renderSubnav();

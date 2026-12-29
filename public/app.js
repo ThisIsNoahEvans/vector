@@ -417,7 +417,7 @@ function drawList() {
     order.push(...list.map((i) => i.id));
     return [groupHead(`${F.group}:${k}`, headFace(labels[F.group](k), list.length), list.map((i) => i.id)), ...list.map((i) => item(i.id, rowFace(i)))];
   });
-  if (!kids.length) kids.push(h('p', { class: 'empty' }, !S.issues.length ? 'Reading your issues from GitHub.' : inView(view).length ? 'No issues match these filters.' : view === 'later' ? 'Nothing put off. Issues you mark Later wait here.' : 'Every open issue has a decision. New ones appear here within ten minutes.'));
+  if (!kids.length) kids.push(h('p', { class: 'empty' }, !S.issues.length ? (S.status.syncing ? 'Reading your issues from GitHub.' : ['No synced issues. Add a GitHub project in T3 Code, then refresh. ', h('button', { type: 'button', class: 'plain', onclick: () => $('#open-settings').click() }, 'Open settings')]) : inView(view).length ? 'No issues match these filters.' : view === 'later' ? 'Nothing put off. Issues you mark Later wait here.' : 'Every open issue has a decision. New ones appear here within ten minutes.'));
   place(box, kids);
   const bar = $('.picked-bar');
   bar.hidden = !picked.size;
@@ -947,7 +947,7 @@ function drawBulk(box, ids, animate) {
     h('p', { class: 'meta' }, h('button', { class: 'back', type: 'button', onclick: () => $('.decide').classList.remove('reading') }, 'Back to list'),
       h('button', { class: 'plain', type: 'button', onclick: () => { picked.clear(); drawList(); drawDetail(); } }, 'Clear selection')),
     h('section', { class: 'panel' },
-      h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Triage starts workers as space opens up. Neon supervises each one. ' : ''}Up to ${S.settings.maxRunning} run at once, with ${S.settings.maxPerRepo} per project.`),
+      h('p', {}, `Each gets the best machine and model available when it starts. ${S.settings.manager === 'orchestrator' ? 'Vector starts workers as space opens up. Neon supervises each one. ' : ''}Up to ${S.settings.maxRunning} run at once, with ${S.settings.maxPerRepo} per project.`),
       ask > 0 && h('p', { class: 'warn' }, `${ask} of these ask${ask === 1 ? 's' : ''} you a question first. Approved here, the agent picks the cautious option.`),
       care > 0 && h('p', { class: 'warn' }, `${care} of these carr${care === 1 ? 'ies' : 'y'} a risk, such as live data or permissions.`),
       h('div', { class: 'row' }, approveBtn, laterBtn)),
@@ -1006,7 +1006,7 @@ function placement(pick) {
   return [label, pick.model ?? 'automatic model', pick.effort].filter(Boolean).join(' · ');
 }
 
-/** Shown only when the worker is somewhere other than where Triage suggested. */
+/** Shown only when the worker is somewhere other than where Vector suggested. */
 function moved(j) {
   if (!j.thread_id || !j.suggested || !j.pick?.env || j.suggested.env === j.pick.env) return null;
   return h('p', { class: 'small moved' }, `Machine changed · suggested ${j.suggested.label}, sent to ${j.pick.label ?? j.pick.env}. `,

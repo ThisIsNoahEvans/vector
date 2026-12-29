@@ -24,6 +24,7 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
   const hosts = () => fleet?.hosts ?? [];
   const unhealthy = () => hosts().filter((p) => p.problems.length);
   const waiting = (jobs) => {
+    if (failure) return [];
     const ids = new Set(jobs.filter((j) => j.state === 'needs_you').map((j) => j.thread_id).filter(Boolean));
     return (fleet?.waiting ?? []).filter((t) => !ids.has(t.threadId));
   };
@@ -49,7 +50,7 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
       const data = await call('/api/overview', null, { quiet: true, timeout: 8000 });
       if (!Array.isArray(data.hosts)) throw new Error('No host report');
       fleet = data;
-      failure = null;
+      failure = data.at && Date.now() - data.at > 45000 ? 'No recent sample from the hub.' : null;
     } catch (e) { failure = e.message; }
   }
 
@@ -135,7 +136,7 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
         h('a', { href: '/inspect/#overview' }, 'Fleet overview'), h('a', { href: '/inspect/#agents' }, 'T3 threads'),
         h('a', { href: '/inspect/#machine/all/runners' }, 'CI runners'), h('a', { href: '/inspect/#storage' }, 'Storage'), h('a', { href: '/inspect/#ai/all/analytics' }, 'AI usage'),
         button('Manage collectors', manageCollectors));
-      const active = list.flatMap((p) => (p.threads ?? []).map((t) => {
+      const active = failure ? [] : list.flatMap((p) => (p.threads ?? []).map((t) => {
         const j = s.jobs.find((j) => j.thread_id === t.id);
         return h('a', { class: 'v-row', href: j ? '#jobs' : inspect(p.id, 'agents') }, icon('jobs'),
           h('span', {}, h('b', {}, t.title), h('small', {}, p.name, ' · ', j?.issue_id || t.project || 'T3 Code')), chip(t.state), icon('right'));
