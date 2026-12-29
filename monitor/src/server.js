@@ -53,7 +53,6 @@ const IDLE_GRACE_MS = 15_000;
 const MAX_HISTORY = 90;
 const MAX_SSE_CLIENTS = 64;
 const SHUTDOWN_FORCE_MS = 5_000;
-const FLEET_BACKGROUND_MS = 60_000; // peers and fleet modules keep a slow pace with no viewer
 const isolate = createIsolator();
 const fleet = createFleet(process.env.APM_SSH_PCS);
 
@@ -83,7 +82,6 @@ const DELTA_SECTIONS = ['pcs', 'limits', 'runners', 't3', 'processes', 'storage'
 // tick.fleet = { NAME: value } for changed modules. Full snapshots (init, /api/stats) include everything.
 const pcExtensionJson = new Map();
 const fleetJson = new Map();
-let lastFleetActiveAt = 0;
 const sectionJson = Object.fromEntries(DELTA_SECTIONS.map((k) => [k, '']));
 const sectionRevs = Object.fromEntries(DELTA_SECTIONS.map((k) => [k, 0]));
 let lastFilesystemsJson = '';
@@ -284,10 +282,9 @@ async function sampleOnce({ forceActive = false } = {}) {
       storage,
     };
 
-    // Peers keep a slow background pace with no viewer, so history and alerts stay current.
-    const fleetActive = active || ts - lastFleetActiveAt >= FLEET_BACKGROUND_MS;
-    if (fleetActive) lastFleetActiveAt = ts;
-    snapshot.pcs = transport.decoratePcs(snapshot, isolate.runSync('pcs', () => fleet(snapshot, fleetActive), []));
+    // The overview and bot don't hold an SSE connection. Keep sampling on
+    // idle ticks too, letting the fleet enforce its own per-host interval.
+    snapshot.pcs = transport.decoratePcs(snapshot, isolate.runSync('pcs', () => fleet(snapshot), []));
     snapshot.fleet = await transport.sampleFleet(snapshot, ts).catch((err) => {
       console.error('[fleet]', err.message);
       return latestSnapshot?.fleet ?? {};

@@ -20,6 +20,23 @@ test('single-host and idle sampling do not connect to peers', () => {
   assert.deepEqual(fleet(snapshot, false).map(p => p.hostname), ['hub', 'a', 'b']);
 });
 
+test('ten-second background ticks keep responsive SSH peers current past a minute', async () => {
+  const calls = [];
+  const fleet = createFleet('a,b,c,d,e,f,g,h,i', async target => {
+    calls.push(target);
+    return { hostname: target };
+  });
+  const start = Date.now();
+  for (let ms = 0; ms <= 90_000; ms += 10_000) {
+    const before = calls.length;
+    const peers = fleet(snapshot, undefined, start + ms).slice(1);
+    if (ms >= 30_000) assert.ok(peers.every(p => p.status === 'online'), 'tick ' + ms);
+    await setImmediate();
+    assert.ok(calls.length - before <= 4);
+  }
+  assert.ok(calls.filter(target => target === 'i').length >= 3);
+});
+
 test('peers refresh independently and retain timestamped last reports on failure', async () => {
   let calls = 0;
   const fleet = createFleet('a,b', async target => {
