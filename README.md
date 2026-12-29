@@ -2,6 +2,8 @@
 
 Vector is a self-hosted workspace for people running T3 Code. Review GitHub issues, supervise approved jobs and check the machines running them. One Linux hub serves the interface and collects its own metrics. Each additional computer runs an outbound collector.
 
+![Vector overview with sample issues, agents, host health and hub activity](docs/overview.png)
+
 ## Start the hub
 
 Use a Linux machine with Node.js 24 or later and npm. Unzip `vector.zip` or clone this repository, open the folder containing `package.json` and run
