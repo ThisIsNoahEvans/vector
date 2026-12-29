@@ -4,28 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Issue triage</title>
+<meta name="theme-color" content="#151d33">
+<title>Vector</title>
 <link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/workspace.css">
 </head>
-<body>
+<body class="vector">
 <div id="net-bar" aria-hidden="true"></div>
-<header class="top">
-  <h1>Issue triage</h1>
-  <nav id="tabs" aria-label="Views"></nav>
+<aside class="rail">
+  <a class="wordmark" href="#overview"><img src="/icon.svg" alt="" width="34" height="34">Vector</a>
+  <nav id="tabs" aria-label="Workspace"></nav>
+  <div class="tools">
+    <button id="open-priority" type="button">Priority</button>
+    <button id="open-settings" type="button">Settings</button>
+  </div>
+</aside>
+<header class="bar">
+  <h1 id="view-name">Overview</h1>
+  <div id="shortcuts"></div>
   <div id="status-wrap" class="status-wrap">
     <span id="conn-dot" class="conn-dot is-busy" aria-hidden="true"></span>
     <p id="status" role="status">Connecting…</p>
   </div>
-  <button id="refresh" type="button">Refresh</button>
-  <button id="open-priority" type="button">Priority</button>
-  <button id="open-settings" type="button">Settings</button>
+  <button id="refresh" type="button" title="Sync issues with GitHub">Refresh</button>
 </header>
 <div id="net-banner" class="net-banner" role="status" hidden></div>
 <main id="main"></main>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="settings"></dialog>
 <dialog id="priority" aria-labelledby="priority-title"></dialog>
+<dialog id="pairing" aria-labelledby="pair-title"></dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

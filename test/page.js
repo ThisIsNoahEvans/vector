@@ -134,7 +134,7 @@ const PLAN = { machines: [{ id: 'pc', label: 'PC', ok: true, reasons: ['has the 
  * Open the page. `api` maps a path to a function of the request's body and query, which may throw or return a promise.
  * Change `server` and call poll() for the page to see it. `sent` lists every write as [path, body].
  */
-export async function openPage({ issues = [], jobs = [], api = {}, width = 1280 } = {}) {
+export async function openPage({ issues = [], jobs = [], api = {}, width = 1280, hash = '#decide' } = {}) {
   const page = { active: null, sent: [] };
   const body = page.body = new Element('body', page);
   for (const [, tag, id, rest] of read('index.html').matchAll(/<(\w+) id="([\w-]+)"([^>]*)>/g)) {
@@ -163,10 +163,10 @@ export async function openPage({ issues = [], jobs = [], api = {}, width = 1280 
     querySelector: (s) => body.querySelector(s), getElementById: (id) => body.querySelectorAll('*').find((el) => el.id === id) ?? null,
     get activeElement() { return page.active?.isConnected ? page.active : body; } };
   const saved = new Map();
-  const sandbox = { document, fetch, console, URLSearchParams, AbortController, DOMException, TextDecoder, performance, navigator: { onLine: true }, location: {}, innerWidth: width,
+  const sandbox = { document, fetch, console, URLSearchParams, AbortController, DOMException, TextDecoder, performance, navigator: { onLine: true }, location: { hash }, innerWidth: width,
     window: { addEventListener() {} }, CSS: { supports: () => false }, setTimeout: () => 0, clearTimeout() {},
     localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) } };
-  vm.runInNewContext(`${read('app.js')}\nthis.app = { runPoll, go };`, sandbox);
+  vm.runInNewContext(`${read('workspace.js').replaceAll('export function', 'function')}\n${read('app.js').replace(/^import .*\n/, '')}\nthis.app = { runPoll, go };`, sandbox);
 
   const settle = page.settle = async () => { for (let n = 0; n < 30; n += 1) await new Promise(setImmediate); };
   page.$ = (s) => body.querySelector(s);

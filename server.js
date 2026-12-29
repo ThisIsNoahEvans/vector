@@ -206,7 +206,7 @@ async function connectT3(params) {
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['/index.html', '/app.js', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
+const FILES = new Set(['/index.html', '/app.js', '/workspace.js', '/workspace.css', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
 
 async function body(req) {
   let s = '';
@@ -214,10 +214,10 @@ async function body(req) {
   return JSON.parse(s || '{}');
 }
 
-const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Issue triage</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Issue triage</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
+const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vector</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Vector</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
 
 async function fromGrok(req, path, send) {
-  if (req.method !== 'POST') { return send(405, { error: 'Use POST' }); }
+  if (req.method !== 'POST') return send(405, { error: 'Use POST' });
   if (!same(req.headers.authorization ?? '', `Bearer ${grokKey}`)) { await new Promise((r) => setTimeout(r, 1000)); return send(401, { error: 'Wrong or missing key' }); }
   try {
     const m = await body(req);
@@ -264,7 +264,7 @@ async function handle(req, res) {
     return res.end();
   }
   if (path === '/t3/callback' && req.method === 'GET') {
-    try { await connectT3(url.searchParams); } catch (e) { return send(400, `<!doctype html><meta charset="utf-8"><title>Issue triage</title><p>${e.message.replace(/[<&]/g, '')} <a href="/">Back to Issue triage</a>`, TYPES['.html']); }
+    try { await connectT3(url.searchParams); } catch (e) { return send(400, `<!doctype html><meta charset="utf-8"><title>Vector</title><p>${e.message.replace(/[<&]/g, '')} <a href="/">Back to Vector</a>`, TYPES['.html']); }
     res.writeHead(303, { location: '/' });
     return res.end();
   }
