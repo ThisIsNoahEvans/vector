@@ -9,28 +9,28 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { run as cli } from '../src/transport/cli.js';
 import { FLEET_NAMES } from '../src/transport/extensions.js';
-import { linuxServerSkipReason, stopChild, waitForServerReady } from './helpers/serverProcess.js';
+import { linuxServerSkipReason, standaloneReadyPattern, stopChild, waitForServerReady } from './helpers/serverProcess.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function boot(env) {
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', APM_HISTORY: 'off', APM_SSH_PCS: '', ...env },
+    env: { ...process.env, APM_HISTORY: 'off', APM_SSH_PCS: '', ...env, PORT: '0', HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {
-    await waitForServerReady(child, { readyText: 'listening', timeoutMs: 40_000 });
+    const [, port] = await waitForServerReady(child, { readyPattern: standaloneReadyPattern, timeoutMs: 40_000 });
+    return { base: `http://127.0.0.1:${port}`, stop: () => stopChild(child, { timeoutMs: 8_000 }) };
   } catch (err) {
     await stopChild(child, { timeoutMs: 8_000 });
     throw err;
   }
-  return { base: `http://127.0.0.1:${port}`, stop: () => stopChild(child, { timeoutMs: 8_000 }) };
 }
 
-test('server.js enforces sign-in, roles, CSRF and keeps pcs + fleet in snapshots', { skip: linuxServerSkipReason(), timeout: 90_000 }, async () => {
+test('server.js enforces sign-in, roles, CSRF and keeps pcs + fleet in snapshots', { skip: linuxServerSkipReason(), timeout: 90_000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'apm-srv-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const homeDir = path.join(dir, 'home');
   const staleCacheDir = path.join(homeDir, 't3-tmp', 'node-compile-cache');
   const staleCacheFile = path.join(staleCacheDir, 'stale.cache');
@@ -109,7 +109,6 @@ test('server.js enforces sign-in, roles, CSRF and keeps pcs + fleet in snapshots
     assert.equal(who.role, 'viewer');
   } finally {
     await srv.stop();
-    await rm(dir, { recursive: true, force: true });
   }
 });
 

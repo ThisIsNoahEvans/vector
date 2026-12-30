@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { linuxServerSkipReason, stopChild, waitForServerReady } from './helpers/serverProcess.js';
+import { linuxServerSkipReason, standaloneReadyPattern, stopChild, waitForServerReady } from './helpers/serverProcess.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -23,14 +23,13 @@ function get(port, p, headers = {}) {
 
 test('server boots on an isolated port and serves stable API shapes', { skip: linuxServerSkipReason(), timeout: 60_000 }, async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'apm-smoke-'));
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', APM_DATA_DIR: dir, APM_HISTORY: 'off' },
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', APM_DATA_DIR: dir, APM_HISTORY: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {
-    await waitForServerReady(child, { readyText: 'listening', timeoutMs: 40_000 });
+    const [, port] = await waitForServerReady(child, { readyPattern: standaloneReadyPattern, timeoutMs: 40_000 });
     assert.equal((await get(port, '/api/health')).status, 200);
 
     const plain = await get(port, '/api/stats');
