@@ -302,6 +302,8 @@ function httpGet(port, urlPath, headers = {}) {
   });
 }
 
+const standaloneReadyPattern = /agentpcmonitor listening on https?:\/\/127\.0\.0\.1:([1-9]\d*) \(auth /;
+
 test('server startup helper fails promptly with bounded stderr and cleanup does not hang after early exit', async () => {
   // 1. Early exit before startup rejects promptly with stderr diagnostics and stopChild returns immediately
   const earlyExitChild = spawn(
@@ -312,7 +314,7 @@ test('server startup helper fails promptly with bounded stderr and cleanup does 
   const startMs = Date.now();
   try {
     await assert.rejects(
-      waitForServerReady(earlyExitChild, { readyText: 'listening on', timeoutMs: 5_000 }),
+      waitForServerReady(earlyExitChild, { readyPattern: standaloneReadyPattern, timeoutMs: 5_000 }),
       (err) =>
         err.message.includes('Server exited early with code 2') &&
         err.message.includes('ENOENT: /proc/stat missing')
@@ -331,7 +333,7 @@ test('server startup helper fails promptly with bounded stderr and cleanup does 
   );
   try {
     await assert.rejects(
-      waitForServerReady(noisyChild, { readyText: 'listening on', timeoutMs: 5_000, maxStderrBytes: 256 }),
+      waitForServerReady(noisyChild, { readyPattern: standaloneReadyPattern, timeoutMs: 5_000, maxStderrBytes: 256 }),
       (err) => {
         const idx = err.message.indexOf('\nstderr:\n');
         assert.ok(idx !== -1, 'expected stderr section in error message');
@@ -377,14 +379,15 @@ test('server startup helper fails promptly with bounded stderr and cleanup does 
 test('server serves gzip+ETag static assets, 304 Not Modified, and delta SSE ticks', { skip: linuxServerSkipReason() }, async () => {
   // An empty data dir, so a dashboard key on this machine does not turn sign-in on.
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'apm-static-'));
-  const port = 43780 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, [path.join(REPO_ROOT, 'src', 'server.js')], {
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', APM_AUTH: 'off', APM_DATA_DIR: dataDir },
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', APM_AUTH: 'off', APM_DATA_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
   try {
-    await waitForServerReady(child, { readyText: 'listening on', timeoutMs: 10_000 });
+    const [, boundPort] = await waitForServerReady(child, { readyPattern: standaloneReadyPattern });
+    const port = Number(boundPort);
+    assert.ok(port <= 65535);
 
     // 1. Gzip + ETag + 304 on static asset
     const r1 = await httpGet(port, '/app.js?v=10', { 'Accept-Encoding': 'gzip' });
