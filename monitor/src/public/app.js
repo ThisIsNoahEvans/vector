@@ -539,7 +539,8 @@ function renderLimits(l, force = false) {
     ovList = sortAccounts(ovList, sortMode, pins);
     setHtml(compactEl, ovList.length
       ? ovList.map((a) => compactLimitRow(a, mode, pins, fMap)).join('')
-      : '<div class="empty">No accounts match this filter</div>');
+      : l.accounts.length ? '<div class="empty">No accounts match this filter.</div>'
+        : '<div class="empty">No AI accounts reported by this host.</div>');
   }
 
   // Full AI view
@@ -560,7 +561,8 @@ function renderLimits(l, force = false) {
     list = sortAccounts(list, aiSort, pins);
     setHtml($('limits-grid'), list.length
       ? list.map((a) => fullLimitRow(a, mode, pins, fMap)).join('')
-      : '<div class="empty">No accounts match this filter</div>');
+      : l.accounts.length ? '<div class="empty">No accounts match this filter.</div>'
+        : '<div class="empty">No AI accounts reported by this host.</div>');
   }
 }
 

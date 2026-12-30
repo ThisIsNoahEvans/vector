@@ -1083,7 +1083,8 @@ function job(j) {
     } catch (e) { toast(e.message, { error: true }); }
   }, extras);
   const [repo, n] = j.issue_id.split('#');
-  const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: j.run_id ? 'Answer, or empty to accept' : 'Reply, or leave empty to say carry on', value: replies.get(j.id)?.text ?? '' });
+  const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', 'aria-describedby': 'reply-help-' + j.id,
+    placeholder: j.run_id ? 'Answer' : 'Reply', value: replies.get(j.id)?.text ?? '' });
   reply.addEventListener('input', () => {
     if (reply.value) replies.set(j.id, { question: question(j), text: reply.value });
     else replies.delete(j.id);
@@ -1103,7 +1104,9 @@ function job(j) {
       moved(j),
       (j.detail || j.state === 'starting') && h('p', { class: j.state === 'needs_you' ? 'warn' : 'muted' }, j.detail ?? 'Starting its thread')),
     h('div', { class: 'row' }, workspace.jobHost(j), j.link && ext(j.link, 'Open thread'), retryBtn, cancelBtn),
-    j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act(sendBtn, 'Sending…', 'send', reply.value, [reply, ...rowButtons]); } }, reply, sendBtn));
+    j.state === 'needs_you' && (j.thread_id || j.run_id) && h('form', { onsubmit: (e) => { e.preventDefault(); void act(sendBtn, 'Sending…', 'send', reply.value, [reply, ...rowButtons]); } }, reply, sendBtn,
+      h('small', { class: 'muted', id: 'reply-help-' + j.id },
+        j.run_id ? 'Send a blank answer to accept the recommendation.' : 'Send a blank reply to tell the agent to carry on.')));
 }
 
 /* ---------- shared ---------- */

@@ -72,6 +72,7 @@
   padding: var(--pad); border-radius: var(--radius); min-width: 0;
 }
 #telemetry .content :is(.card,.fa-card,.fv-section,.fv-card) :is(.card,.fa-card,.fv-section,.fv-card) { background:none; border:0; padding:0; border-radius:0; }
+#telemetry .limits-compact:has(> .empty) { margin-inline: 0; }
 #telemetry .panel { grid-template-columns:minmax(0,1fr); }
 #telemetry .content h2, #host-lead .host-threads h2 { font-size: 16px; font-weight: 610; letter-spacing: -.02em; }
 #telemetry .content h3 { font-size: 14px; }
@@ -114,8 +115,18 @@
   #telemetry #btn-live { font-size: 12px; gap: 4px; }
   #telemetry #scope-switch { flex:1; min-width:60px; max-width:none; }
   #telemetry #scope-switch:disabled { justify-content: start; }
+  #telemetry #scope-switch { gap:5px; padding-inline:5px; }
+  #scope-crumb { white-space: normal; overflow-wrap:anywhere; text-align:start; }
+  #host-summary-link { padding: 5px 2px; }
+  #telemetry #scope-switch :is(.ic, .sdot) { flex-shrink:0; }
   #telemetry .infra-bar .gap { display:none; }
   #telemetry .content .card-head { align-items:flex-start; }
   #telemetry .sheet { width:calc(100vw - 20px); }
   #telemetry .m-val { font-size: 21px; }
+}
+
+@container (max-width: 355px) {
+  #telemetry #scope-switch { flex: 1 0 100%; justify-content: flex-start; padding-inline: 12px; }
+  #scope-switch .ic { margin-left: auto; }
+  #telemetry .infra-bar .gap { display:block; }
 }

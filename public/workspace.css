@@ -195,6 +195,7 @@ body > .bar .conn-dot:not(.is-offline,.is-busy,.is-stale) { background: var(--ok
 #main .job .row { font-size: 13px; }
 #main .job form { margin-top: 2px; }
 #main .job form input { min-width: 0; }
+#main .job form small { grid-column:1/-1; line-height:1.4; font-size:13px; }
 #main .job form button, #main .job form input { min-height: 40px; }
 #main .empty { padding: 24px; }
 #settings, #priority, #pairing { border-radius: 16px; border-color: var(--line); padding: 24px; max-height: 88dvh; overscroll-behavior: contain; }
