@@ -59,3 +59,14 @@ test('respect legacy grants, stale turns, questions and owner pauses', async t =
   await dispatchSlots(f);
   assert.deepEqual(f.sent, []);
 });
+
+test('a rename and an uncertain delivery cannot free a repository', async t => {
+  const f = fixture(t);
+  await dispatchSlots(f);
+  f.db.exec("UPDATE deployment_locks SET delivery='sending'");
+  f.rows[0].issue_id = 'new/name#1';
+  f.rows[1].issue_id = 'new/name#2';
+  f.rows[0].worker_status = 'blocked';
+  await dispatchSlots(f);
+  assert.deepEqual(f.sent, ['0', '2']);
+});
