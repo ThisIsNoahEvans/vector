@@ -74,6 +74,7 @@ export function scopedPCs(pcs, scope) {
 }
 
 export function pcName(pc) {
+  if (pc?.label) return String(pc.label);
   return (pc?.hostname || pc?.id || 'Unknown PC').replace(/(.)\.local$/i, '$1');
 }
 
@@ -353,7 +354,7 @@ function board(pcs, view, now, snapshot = null) {
     return `<button type="button" role="listitem" class="pc-row" data-scope-select="${esc(pc.id)}" data-view="${esc(view)}" data-k="row-${esc(pc.id)}"
       aria-label="${esc(`Open ${pcName(pc)}`)}">
       <span class="pc-name"><strong>${esc(pcName(pc))}</strong>
-        <small>${esc(pc.platform || 'SSH')}${pc.id === 'local' ? ' · Hub' : ''} · ${esc(freshness(pc, now))}</small></span>
+        <small>${esc(pc.platform || (pc.transport === 'companion' ? 'Collector' : 'SSH'))}${pc.id === 'local' ? ' · Hub' : ''} · ${esc(freshness(pc, now))}</small></span>
       ${statusChip(pc.status)}
       ${meter('CPU', live ? pc.cpu : null, trace(past, 'cpu'))}
       ${meter('Memory', live ? pct(pc.memory?.used, pc.memory?.total) : null, trace(past, 'memory'))}
@@ -469,13 +470,14 @@ function allStorage(pcs, now) {
 /* ---------- Single remote PC views ---------- */
 
 function peerHeader(pc, now) {
-  const note = pc.status === 'online' ? 'Read-only samples over SSH. Hub controls do not apply here.'
-    : pc.status === 'connecting' ? 'Connecting over SSH…'
-      : pc.seen ? `No response over SSH. Showing last known values from ${freshness(pc, now).toLowerCase()}.`
-        : 'No response over SSH. Retrying automatically.';
+  const collector = pc.transport === 'companion';
+  const note = pc.status === 'online' ? (collector ? 'Reporting through the paired collector.' : 'Read-only samples over SSH.')
+    : pc.status === 'connecting' ? (collector ? 'Waiting for the collector…' : 'Connecting over SSH…')
+      : (collector ? 'Collector has stopped reporting.' : 'No response over SSH.')
+        + (pc.seen ? ` Showing last known values from ${freshness(pc, now).toLowerCase()}.` : ' Waiting for the first report.');
   return `<div class="pc-title"><div><h2>${esc(pcName(pc))}</h2>
-    <p>${statusChip(pc.status)} <span class="fv-fresh">${esc(pc.platform || 'SSH')} · ${esc(freshness(pc, now))}</span></p></div>
-    <button type="button" class="btn" data-scope-select="all" data-k="back-all">All PCs</button></div>
+    <p>${statusChip(pc.status)} <span class="fv-fresh">${esc(pc.platform || (pc.transport === 'companion' ? 'Collector' : 'SSH'))} · ${esc(freshness(pc, now))}</span></p></div>
+    <button type="button" class="btn" data-scope-select="all" data-k="back-all">All hosts</button></div>
     <p class="fv-note">${esc(note)}</p>`;
 }
 
@@ -531,7 +533,7 @@ function peerView(view, pc, snapshot, now) {
     ? `<button type="button" class="btn" data-goto="machine" data-goto-sub="runners">GitHub runners · ${rows.length} total · ${rows.filter(r => r.busy).length} busy</button>`
     : '';
   return head + link + `<div class="fv-meters">${meter('CPU', live ? pc.cpu : null)}${meter('Memory', live ? pct(pc.memory?.used, pc.memory?.total) : null)}${meter('Disk', live ? pct(pc.disk?.used, pc.disk?.total) : null)}</div>`
-    + section('Needs attention', attentionList(attention))
+    + (attention.length ? section('Needs attention', attentionList(attention)) : '')
     + `<div class="pc-split">${section('T3 threads', peerThreads(pc, now))}${section(live ? 'System' : 'Last known system', dl(machineRows(pc, now).filter(([k]) => OVERVIEW_ROWS.has(k))))}</div>`;
 }
 
@@ -549,7 +551,7 @@ export function renderScopeView(view, scope, pcs, { snapshot = null, now = Date.
     return allOverview(pcs, snapshot, now, hostAttention);
   }
   const pc = pcs.find((p) => p.id === scope);
-  if (!pc) return '<p class="fv-missing">This PC is no longer configured.</p><button type="button" class="btn" data-scope-select="all">All PCs</button>';
+  if (!pc) return '<p class="fv-missing">This PC is no longer configured.</p><button type="button" class="btn" data-scope-select="all">All hosts</button>';
   if (pc.id === 'local') return '';
   return peerView(view, pc, snapshot, now);
 }

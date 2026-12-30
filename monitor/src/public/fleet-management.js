@@ -60,7 +60,7 @@ function chooser(pcs, machines) {
   const rows = pcs.map((pc) => {
     const a = machines[pc.id];
     const note = a ? (a.available ? 'Available' : a.wake ? 'Can be woken' : a.reason) : 'Unavailable';
-    return `<li><button type="button" class="btn" data-fm="select" data-id="${esc(pc.id)}">${esc(pc.hostname || pc.id)}</button><small>${esc(note)}</small></li>`;
+    return `<li><button type="button" class="btn" data-fm="select" data-id="${esc(pc.id)}">${esc(pc.label || pc.hostname || pc.id)}</button><small>${esc(note)}</small></li>`;
   }).join('');
   return `<p class="fm-muted">Maintenance runs on one machine at a time. Pick a machine to see what it allows.</p><ul class="fm-choose">${rows}</ul>`;
 }

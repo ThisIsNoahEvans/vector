@@ -30,7 +30,7 @@ export const SUBS = {
     { id: 'worktrees', label: 'Worktrees', on: ['local'] },
     { id: 'services', label: 'Services' },
     { id: 'history', label: 'History' },
-    { id: 'placement', label: 'Pick a PC', on: ['all'] },
+    { id: 'placement', label: 'Pick a host', on: ['all'] },
     { id: 'maintenance', label: 'Maintenance' },
   ],
   storage: [

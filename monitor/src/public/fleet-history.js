@@ -4,7 +4,7 @@ const DAY = 86_400_000;
 const GIB = 1024 ** 3;
 const finite = (n) => Number.isFinite(n) && n >= 0;
 const pct = (n) => finite(n) && n <= 100;
-const name = (pc) => pc.hostname || pc.label || pc.id;
+const name = (pc) => pc.label || pc.hostname || pc.id;
 const normalize = (value) => String(value ?? '').trim().toLowerCase();
 const availability = {
   online: 'Online', offline: 'Unreachable', stale: 'Telemetry stale',
