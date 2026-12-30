@@ -116,6 +116,7 @@ export function getSub() {
 function hashFor(view, scope) {
   const sub = getSub();
   const tail = sub && sub !== subsFor(view, scopeKind(scope))[0].id ? `/${sub}` : '';
+  if (workspace && scope !== 'all') return `#${view}/${encodeURIComponent(scope)}${tail}`;
   if (!isMulti() || scope === 'all') return tail ? `#${view}/${isMulti() ? 'all' : 'local'}${tail}` : `#${view}`;
   return `#${view}/${encodeURIComponent(scope)}${tail}`;
 }
@@ -130,7 +131,7 @@ export function parseHash(hash) {
 }
 
 function writeHash(push) {
-  if (workspace?.hidden) return;
+  if (workspace?.hidden || (workspace && !push && location.hash === '#alerts')) return;
   const hash = hashFor(current, getScope());
   const next = workspace ? hash.replace(/^#overview/, '#host') : hash;
   if (location.hash === next) return;

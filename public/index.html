@@ -1,27 +1,36 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" class="vector-ui">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#151d33">
 <title>Vector</title>
 <link rel="icon" href="/icon.svg">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<script src="/startup.js"></script>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/infrastructure.css">
 </head>
 <body class="vector">
 <div id="net-bar" aria-hidden="true"></div>
-<aside class="rail">
-  <a class="wordmark" href="#overview"><img src="/icon.svg" alt="" width="34" height="34">Vector</a>
+<aside id="side" class="rail">
+  <a class="wordmark" href="#overview"><img src="/icon.svg" alt="" width="32" height="32">Vector</a>
   <nav id="tabs" aria-label="Workspace"></nav>
   <div class="tools">
     <button id="open-priority" type="button">Priority</button>
     <button id="open-settings" type="button">Settings</button>
+    <label class="appearance">Theme
+      <select id="appearance" aria-label="Colour theme">
+        <option value="system">System</option><option value="light">Light</option>
+        <option value="obsidian">Dark</option><option value="slate">Slate</option>
+      </select>
+    </label>
   </div>
 </aside>
 <header class="bar">
+  <button id="menu" type="button" aria-controls="side" aria-expanded="false" aria-label="Navigation"><img src="/icon.svg" alt="" width="27" height="27"></button>
   <h1 id="view-name">Overview</h1>
   <div id="shortcuts"></div>
   <div id="status-wrap" class="status-wrap">
@@ -32,10 +41,32 @@
 </header>
 <div id="net-banner" class="net-banner" role="status" hidden></div>
 <main id="main"></main>
+<main id="telemetry" class="telemetry" hidden aria-labelledby="view-name">
+  <div class="infra-bar">
+    <button id="scope-switch" type="button" aria-haspopup="dialog" disabled>
+      <i class="sdot" id="scope-dot" aria-hidden="true"></i><span id="scope-crumb">Connecting…</span>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <a id="host-summary-link" hidden>Summary</a>
+    <button id="scope-back" class="hidden" type="button">All hosts</button>
+    <span class="gap"></span>
+    <button id="btn-reauth" class="hidden" type="button">Sign in again</button>
+    <button id="btn-live" type="button" title="Pause or resume host data"><i class="dot"></i><span id="live-text">Connecting</span><span id="live-action"></span></button>
+    <button id="btn-cmd" type="button" aria-label="Find host tools" title="Find host tools (/)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></button>
+    <button id="btn-alerts" type="button" aria-label="Alerts"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-3 8h18c-1-2-3-3-3-8M10 21h4"/></svg><span id="issues-badge" class="badge hidden"></span></button>
+    <button id="btn-more" type="button" aria-label="More host tools" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+    <nav id="subnav" class="subnav hidden" aria-label="Sections"></nav>
+  </div>
+  <div id="host-lead"></div>
+  <div id="load-panels" role="status">Loading host data…</div>
+  <div id="panels"></div>
+</main>
+<nav id="quick-nav" aria-label="Quick navigation"></nav>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<dialog id="settings"></dialog>
+<dialog id="settings" aria-label="Vector settings"></dialog>
 <dialog id="priority" aria-labelledby="priority-title"></dialog>
 <dialog id="pairing" aria-labelledby="pair-title"></dialog>
 <script type="module" src="/app.js"></script>
+<script type="module" src="/shell.js"></script>
 </body>
 </html>

@@ -10,4 +10,3 @@ if (navigator.serviceWorker?.controller) {
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
-if (location.pathname === '/inspect/') document.documentElement.classList.add('vector-inspector');

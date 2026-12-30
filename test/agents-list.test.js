@@ -6,7 +6,7 @@ const jobs = (n, over) => Array.from({ length: n }, (_, i) => work(i + 1, over))
 const headings = (page) => page.$$('.jobs h2').map((el) => el.textContent);
 
 test('every unfinished job is counted and can be acted on, however many there are', async () => {
-  for (const [state, name, label] of [['queued', 'Queued', 'Withdraw'], ['needs_you', 'Needs you', 'Back to Decide']]) {
+  for (const [state, name, label] of [['queued', 'Queued', 'Withdraw'], ['needs_you', 'Needs you', 'Back to Issues']]) {
     const page = await openPage({ jobs: jobs(51, { state }) });
     await page.go('jobs');
     assert.deepEqual(headings(page), [`${name} (51)`]);

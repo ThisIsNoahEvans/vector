@@ -257,6 +257,7 @@ function drawFrame() {
   const priorityBtn = $('#open-priority');
 
   if (!S) {
+    workspace.frame(view, [], 0, 0);
     dot.className = `conn-dot ${conn === 'offline' || failCount > 0 ? 'is-offline' : 'is-busy'}`;
     statusEl.textContent = conn === 'offline' ? 'Offline' : failCount > 0 ? `Cannot reach server: ${lastError}` : 'Connecting…';
     statusEl.title = lastError || '';
@@ -295,8 +296,10 @@ function drawFrame() {
   }`;
 
   if (refreshBtn.dataset.busy !== '1') {
-    refreshBtn.disabled = Boolean(st.syncing);
-    if (st.syncing) fill(refreshBtn, spin(), 'Syncing…');
+    const infrastructure = ['hosts', 'unhealthy', 'telemetry'].includes(view);
+    refreshBtn.disabled = !infrastructure && Boolean(st.syncing);
+    refreshBtn.title = infrastructure ? 'Refresh host data' : 'Sync issues with GitHub';
+    if (st.syncing && !infrastructure) fill(refreshBtn, spin(), 'Syncing…');
     else refreshBtn.textContent = 'Refresh';
   }
   drawNetBanner();
@@ -305,30 +308,10 @@ function drawFrame() {
 
 function drawBootSkeleton() {
   const main = $('#main');
-  const tabs = $('#tabs');
-  if (tabs && !tabs.children.length) {
-    fill(tabs,
-      h('button', { type: 'button', disabled: true, 'aria-current': 'page' }, 'Decide'),
-      h('button', { type: 'button', disabled: true }, 'Later'),
-      h('button', { type: 'button', disabled: true }, 'Agents'));
-  }
-  const listRows = Array.from({ length: 7 }, (_, idx) => h('div', { class: 'skeleton-row' },
-    h('div', { class: 'skeleton', style: `width:${68 + (idx * 11) % 26}%` }),
-    h('div', { class: 'skeleton', style: `width:${38 + (idx * 7) % 24}%;height:11px` })));
-  fill(main, h('div', { class: 'decide' },
-    h('aside', { class: 'filters', 'aria-hidden': 'true' },
-      h('div', { class: 'skeleton skeleton-input' }),
-      h('div', { class: 'skeleton skeleton-input' }),
-      [55, 78, 64, 72, 48, 66].map((w) => h('div', { class: 'skeleton', style: `width:${w}%` }))),
-    h('section', { class: 'list', 'aria-label': 'Loading issues' }, listRows),
-    h('article', { class: 'detail', 'aria-hidden': 'true' },
-      h('div', { class: 'skeleton skeleton-title', style: 'width:68%' }),
-      h('div', { class: 'skeleton', style: 'width:34%;height:12px;margin-bottom:20px' }),
-      h('div', { class: 'skeleton', style: 'width:92%' }),
-      h('div', { class: 'skeleton', style: 'width:84%;margin-bottom:24px' }),
-      h('div', { class: 'panel' },
-        h('div', { class: 'skeleton skeleton-input' }),
-        h('div', { class: 'skeleton skeleton-input', style: 'margin-bottom:4px' })))));
+  fill(main, h('div', { class: 'v-page', 'aria-label': 'Loading Vector' },
+    h('div', { class: 'v-split', 'aria-hidden': 'true' }, [1, 2].map(() =>
+      h('div', { class: 'v-section' }, Array.from({ length: 4 }, (_, i) => h('div', { class: 'skeleton-row' },
+        h('div', { class: 'skeleton', style: 'width:' + (80 - i*9) + '%' }), h('div', { class: 'skeleton', style: 'width:36%' }))))))));
 }
 
 function drawBootError(msg) {
@@ -339,17 +322,31 @@ function drawBootError(msg) {
     retryBtn));
 }
 
+let workView = view === 'telemetry' ? null : view;
+function showScreen() {
+  const monitoring = view === 'telemetry';
+  $('#telemetry').hidden = !monitoring;
+  $('#main').hidden = monitoring;
+  window.dispatchEvent?.(new Event('vector:screen'));
+}
 window.addEventListener('hashchange', () => go(route(), false));
+window.addEventListener('apm:tab', () => { if (view === 'telemetry') drawFrame(); });
 function go(id, push = true) {
   if (push && location.hash !== '#' + id) window.history?.pushState(null, '', '#' + id);
-  if (view === id) return;
-  view = id; current = null; lastDetailKey = null; picked.clear(); draw(true);
+  if (id === view && id !== 'telemetry') return;
+  view = id;
+  showScreen();
+  if (id === 'telemetry') return drawFrame();
+  const resume = workView === id;
+  workView = id;
+  if (!resume) { current = null; lastDetailKey = null; picked.clear(); }
+  draw(!resume);
 }
 
 function draw(fresh) {
   forgetLookups();
   drawFrame();
-  if (!S) return;
+  if (!S || view === 'telemetry') return;
   const main = $('#main');
   if (fresh) main.scrollTop = 0;
   if (['overview', 'hosts', 'unhealthy'].includes(view)) {
@@ -367,6 +364,10 @@ function draw(fresh) {
       h('article', { class: 'detail', 'aria-live': 'off' }),
       // Narrow screens show the list or the panel, so ticking issues there needs a way across.
       h('div', { class: 'picked-bar', hidden: true }, h('span', {}), h('button', { type: 'button', class: 'primary', onclick: readPicked }, 'Approve, put off or close'))));
+    drawDetail();
+  }
+  if (current && !pendingIds.size && !inView(view).some(i => i.id === current)) {
+    current = null;
     drawDetail();
   }
   drawFilters(); drawList();
@@ -388,14 +389,25 @@ function drawFilters() {
       h('input', { type: 'checkbox', id: `f-${k}-${v}`, checked: F[k].has(v), onchange: (e) => { e.target.checked ? F[k].add(v) : F[k].delete(v); saveFilters(); drawFilters(); drawList(); } }),
       h('span', {}, labels[k](v)), h('span', { class: 'num' }, String(counts.get(v))))));
   };
-  const search = $('#q') ?? h('input', { type: 'search', id: 'q', placeholder: 'Title, number or summary', oninput: (e) => { F.q = e.target.value; drawFilters(); drawList(); } });
+  const search = $('#q') ?? h('input', { type: 'search', id: 'q', value: F.q, placeholder: 'Title, number or summary', oninput: (e) => { F.q = e.target.value; drawFilters(); drawList(); } });
   const any = ['can', 'type', 'repo', 'say'].some((k) => F[k].size) || F.q;
   const groupBy = h('select', { id: 'group', onchange: (e) => { F.group = e.target.value; saveFilters(); drawList(); } },
     [['can', 'What an agent can do'], ['type', 'Type'], ['repo', 'Project'], ['say', 'Suggestion']].map(([v, t]) => h('option', { value: v, selected: F.group === v }, t)));
-  box.replaceChildren(h('details', { open }, h('summary', {}, 'Search and filter'), h('div', {},
-    h('label', { class: 'field' }, h('span', {}, 'Search'), search), h('label', { class: 'field' }, h('span', {}, 'Group by'), groupBy),
-    any && h('p', { class: 'field' }, h('button', { class: 'plain', type: 'button', onclick: () => { for (const k of ['can', 'type', 'repo', 'say']) F[k].clear(); F.q = ''; search.value = ''; saveFilters(); drawFilters(); drawList(); } }, 'Clear filters')),
-    group('can', 'What an agent can do'), group('say', 'Suggestion'), group('type', 'Type'), group('repo', 'Project'))));
+  let facets = $('.facets', box);
+  if (!facets) {
+    facets = h('div', { class: 'facets' });
+    box.replaceChildren(h('details', { open }, h('summary', {}, 'Search and filter'), h('div', {},
+      h('label', { class: 'field' }, h('span', {}, 'Search'), search),
+      h('label', { class: 'field' }, h('span', {}, 'Group by'), groupBy), facets)));
+  }
+  const clear = any && h('p', { class: 'field' }, h('button', { class: 'plain', type: 'button', onclick: () => {
+    for (const k of ['can', 'type', 'repo', 'say']) F[k].clear();
+    F.q = ''; search.value = ''; saveFilters(); drawFilters(); drawList(); search.focus();
+  } }, 'Clear filters'));
+  const groups = [clear, group('can', 'What an agent can do'), group('say', 'Suggestion'), group('type', 'Type'), group('repo', 'Project')].filter(Boolean);
+  if (groups.length === facets.children.length && groups.every((g, i) => g.isEqualNode?.(facets.children[i]) &&
+    [...g.querySelectorAll('input')].every((input, n) => input.checked === facets.children[i].querySelectorAll('input')[n].checked))) return;
+  fill(facets, groups);
   if (active) document.getElementById(active)?.focus();
 }
 
@@ -694,7 +706,7 @@ function approvePanel(i) {
   const why = h('p', { class: 'small muted', id: 'why' }, h('span', { class: 'inline-load' }, spin(), 'Checking machines and quotas…'));
   const note = h('textarea', { id: 'note', placeholder: i.ai?.achievable === 'answer_first' ? 'Answer the question above' : 'Anything the agent should know (optional)' });
   const approveBtn = h('button', { type: 'button', class: 'primary', id: 'do-approve' }, 'Approve, build and deploy');
-  const laterBtn = h('button', { type: 'button', id: 'do-later' }, view === 'later' ? 'Back to Decide' : 'Later');
+  const laterBtn = h('button', { type: 'button', id: 'do-later' }, view === 'later' ? 'Back to Issues' : 'Later');
   const closeBtn = h('button', { type: 'button', id: 'do-close', 'aria-expanded': 'false', 'aria-controls': 'close', onclick: toggleClose }, 'Close issue');
 
   const mine = drawing;
@@ -930,7 +942,7 @@ function drawBulk(box, ids, animate) {
   const ask = list.filter((i) => i.ai?.achievable === 'answer_first').length;
   const care = list.filter((i) => i.ai?.risks.length).length;
   const approveBtn = h('button', { class: 'primary', type: 'button' }, `Approve ${ids.length}, build and deploy`);
-  const laterBtn = h('button', { type: 'button' }, view === 'later' ? 'Back to Decide' : 'Later');
+  const laterBtn = h('button', { type: 'button' }, view === 'later' ? 'Back to Issues' : 'Later');
   approveBtn.addEventListener('click', () => void approve(stillTicked(ids), null, '', { btn: approveBtn, extras: [laterBtn] }));
   laterBtn.addEventListener('click', () => void later(stillTicked(ids), view !== 'later', { btn: laterBtn, extras: [approveBtn] }));
   // The number ticked can change while the owner is typing here.
@@ -960,9 +972,9 @@ function drawBulk(box, ids, animate) {
 /* ---------- agents ---------- */
 const HISTORY = 50;
 function drawJobs(main, fresh) {
-  if (document.activeElement?.closest?.('.job form') && $('.jobs')) return; // do not wipe a reply being typed
   const typed = new Map([...main.querySelectorAll('.job form input')].map((e) => [e.name, e.value]));
-  const top = $('.jobs')?.scrollTop ?? 0;
+  const existing = $('.jobs', main);
+  const byId = new Map([...main.querySelectorAll('.job')].map(row => [row.dataset.job, row]));
   const waiting = view === 'waiting';
   const native = waiting ? workspace.nativeWaiting(S.jobs) : [];
   const box = h('div', { class: `jobs${fresh ? ' view-enter' : ''}` }, waiting ? native : runPanel());
@@ -977,11 +989,34 @@ function drawJobs(main, fresh) {
     const shown = ['done', 'cancelled'].includes(st) ? list.slice(0, HISTORY) : list;
     box.append(h('h2', {}, `${name} (${list.length})`));
     if (shown.length < list.length) box.append(h('p', { class: 'small muted' }, `Showing the latest ${HISTORY}.`));
-    box.append(...shown.map((j) => job(j, typed)));
+    for (const j of shown) {
+      const old = byId.get(String(j.id));
+      const host = workspace.hostName(j);
+      const signature = JSON.stringify([j, host?.name, host?.id, placement(j.pick), placement(j.requested)]);
+      const slot = h('div', {});
+      if (old?.signature === signature) {
+        slot.keep = old;
+        const time = $('.job-time', old);
+        const label = ago(j.ended_at ?? j.started_at ?? j.created_at);
+        if (time && time.textContent !== label) time.textContent = label;
+        box.append(slot);
+      } else {
+        if (old && old.question !== j.detail) typed.delete('r' + j.id);
+        const row = job(j, typed);
+        row.dataset.job = String(j.id);
+        row.signature = signature;
+        row.question = j.detail;
+        box.append(row);
+      }
+    }
   }
   if (!waiting && !S.jobs.length) box.append(h('p', { class: 'empty' }, 'No agents yet. Approve an issue and its thread appears here, with a link into T3.'));
-  main.replaceChildren(box);
-  box.scrollTop = top;
+  if (existing) {
+    const oldReport = $('.run details', existing);
+    const report = $('.run details', box);
+    if (oldReport && report && oldReport.dataset.run === report.dataset.run) report.open = oldReport.open;
+    place(existing, [...box.children].map(el => el.keep || el));
+  } else main.replaceChildren(box);
 }
 
 function runPanel() {
@@ -995,7 +1030,7 @@ function runPanel() {
   return h('section', { class: 'panel run' },
     h('div', { class: 'row' }, h('h2', {}, words[r.state]), h('span', { class: 'muted' }, `${left} left`), r.link && ext(r.link, 'Open orchestrator'), resumeBtn),
     r.note && h('p', { class: r.state === 'stopped' || r.note.includes('asked') ? 'warn' : 'muted' }, r.note),
-    r.report && h('details', { open: r.state === 'done' }, h('summary', {}, `Rundown, ${ago(r.report_at)}`), h('div', { class: 'report' }, linkify(r.report))));
+    r.report && h('details', { 'data-run': r.id, open: r.state === 'done' }, h('summary', {}, `Rundown, ${ago(r.report_at)}`), h('div', { class: 'report' }, linkify(r.report))));
 }
 /** Plain text with working links; the report is written by an agent, so it is never treated as HTML. */
 const linkify = (text) => text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 $2').split(/(https?:\/\/[^\s)>\]]+)/).map((s, i) => (i % 2 ? ext(s, s.replace('https://github.com/', '')) : s));
@@ -1016,20 +1051,20 @@ function moved(j) {
 function job(j, typed) {
   const rowButtons = [];
   const act = (btn, busyText, action, message, extras = []) => withBusy(btn, busyText, async () => {
-    try { await call('/api/job', { id: j.id, action, message }); document.activeElement?.blur(); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
+    try { await call('/api/job', { id: j.id, action, message }); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
   }, extras);
   const [repo, n] = j.issue_id.split('#');
   const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: j.run_id ? 'Answer, or empty to accept' : 'Reply, or leave empty to say carry on', value: typed.get(`r${j.id}`) ?? '' });
   const at = j.ended_at ?? j.started_at ?? j.created_at;
 
   const retryBtn = j.state === 'needs_you' && !j.thread_id && !j.run_id && h('button', { type: 'button', onclick: () => act(retryBtn, 'Retrying…', 'retry', '', rowButtons) }, 'Try again');
-  const cancelBtn = (['queued', 'needs_you'].includes(j.state) || (j.run_id && ['running', 'waiting'].includes(j.state))) && h('button', { type: 'button', onclick: () => act(cancelBtn, j.state === 'needs_you' ? 'Moving…' : 'Withdrawing…', 'cancel', '', rowButtons) }, j.state === 'needs_you' ? 'Back to Decide' : 'Withdraw');
+  const cancelBtn = (['queued', 'needs_you'].includes(j.state) || (j.run_id && ['running', 'waiting'].includes(j.state))) && h('button', { type: 'button', onclick: () => act(cancelBtn, j.state === 'needs_you' ? 'Moving…' : 'Withdrawing…', 'cancel', '', rowButtons) }, j.state === 'needs_you' ? 'Back to Issues' : 'Withdraw');
   const sendBtn = h('button', { type: 'submit' }, j.run_id ? 'Send answer' : 'Send to agent');
   if (retryBtn) rowButtons.push(retryBtn);
   if (cancelBtn) rowButtons.push(cancelBtn);
 
   return h('div', { class: 'job' },
-    h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), `, ${ago(at)}`),
+    h('div', {}, h('b', {}, j.title), h('p', { class: 'small muted' }, ext(j.url, `${repoName(repo)} #${n}`), ' · ', h('span', { class: 'job-time' }, ago(at))),
       h('p', { class: 'small muted' }, 'Requested · ', j.requested ? placement(j.requested) : 'Not recorded'),
       h('p', { class: 'small muted' }, 'Actual · ', j.thread_id ? placement(j.pick) : 'No confirmed worker'),
       moved(j),
@@ -1089,7 +1124,7 @@ function machinesPanel(d) {
   const finishBtn = h('button', { type: 'submit' }, 'Finish connecting');
   return h('section', { class: 'machines' }, h('h3', {}, 'Machines'), h('ul', {}, S.machines.map(line)),
     S.t3.connected
-      ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, `Connected to T3 for ${days} more day${days === 1 ? '' : 's'}.`), discBtn)
+      ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, !Number.isFinite(days) ? 'Connected to T3.' : `Connected to T3 for ${days} more day${days === 1 ? '' : 's'}.`), discBtn)
       : [h('p', { class: 'small muted' }, 'Connect to T3 to send supervisor messages safely and run approved issues on other linked machines.'),
         h('p', {}, h('a', { href: '/t3/connect', target: local ? null : '_blank', rel: 'noopener' }, 'Connect to T3')),
         !local && h('form', { onsubmit: (e) => { e.preventDefault(); void act(finishBtn, 'Connecting…', '/api/t3/finish', { url: paste.value }, 'Connected. Reading your other machines.', [paste]); } },
@@ -1098,6 +1133,10 @@ function machinesPanel(d) {
 
 const refreshBtn = $('#refresh');
 refreshBtn.addEventListener('click', () => withBusy(refreshBtn, 'Syncing…', async () => {
+  if (['hosts', 'unhealthy', 'telemetry'].includes(view)) {
+    window.dispatchEvent?.(new Event('vector:refresh'));
+    await workspace.read(); draw(false); return;
+  }
   try { await call('/api/sync', {}); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
 }));
 
@@ -1326,8 +1365,8 @@ let pollTimer = null;
 let pollInFlight = false;
 function schedulePoll() {
   clearTimeout(pollTimer);
-  if (!navigator.onLine) return;
-  const base = document.hidden ? 30_000 : 4000;
+  if (!navigator.onLine || document.hidden) return;
+  const base = 4000;
   const delay = failCount ? Math.min(30_000, 4000 * (2 ** Math.min(failCount, 3))) : base;
   pollTimer = setTimeout(() => void runPoll(false), delay);
 }
@@ -1343,13 +1382,15 @@ async function runPoll(force = false) {
   clearTimeout(pollTimer);
   try {
     const quiet = Boolean(S) && !stale && !force;
-    const readings = workspace.read().then(() => {
-      if (!S) return;
-      if (['overview', 'hosts', 'unhealthy', 'waiting'].includes(view)) draw(false);
+    // Work and host data can arrive independently. Never hold one up for the other.
+    const readings = workspace.read().then(changed => {
+      if (!changed || !S) return;
+      if (['overview', 'hosts', 'unhealthy', 'waiting', 'jobs'].includes(view)) draw(false);
       else drawFrame();
     });
-    await refresh(force, quiet);
-    await readings;
+    const [work, hosts] = await Promise.allSettled([refresh(force, quiet), readings]);
+    if (work.status === 'rejected') throw work.reason;
+    if (hosts.status === 'rejected') throw hosts.reason;
   } catch (e) {
     if (!isAbort(e)) {
       failCount += 1;
@@ -1373,9 +1414,10 @@ function triggerPoll(force = false) {
 
 window.addEventListener('online', () => { failCount = 0; void triggerPoll(true); });
 window.addEventListener('offline', () => { clearTimeout(pollTimer); pollPlan?.(); conn = 'offline'; drawFrame(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) void runPoll(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(pollTimer); else if (navigator.onLine) void runPoll(false); });
 
 /* ---------- boot ---------- */
+showScreen();
 const cachedState = store.get('state_cache', null);
 if (cachedState && Array.isArray(cachedState.issues) && Array.isArray(cachedState.jobs) && cachedState.status && cachedState.settings && Array.isArray(cachedState.machines) && cachedState.t3) {
   S = base = cachedState;

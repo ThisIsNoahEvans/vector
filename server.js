@@ -214,7 +214,7 @@ async function connectT3(params) {
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['/index.html', '/app.js', '/workspace.js', '/workspace.css', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
+const FILES = new Set(['/index.html', '/shell.js', '/startup.js', '/infrastructure.css', '/app.js', '/workspace.js', '/workspace.css', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
 
 async function body(req) {
   let s = '';
@@ -264,7 +264,7 @@ async function handle(req, res) {
     if (given) await new Promise((r) => setTimeout(r, 1000));
     return send(given ? 401 : 200, LOGIN, TYPES['.html']);
   }
-  const path = url.pathname === '/' ? '/index.html' : url.pathname;
+  const path = ['/', '/inspect/', '/inspect/index.html'].includes(url.pathname) ? '/index.html' : url.pathname;
   if (path === '/style.css' || path.startsWith('/fonts/') || signedIn(req)) {
     if (req.method === 'GET' && FILES.has(path)) return sendStatic(req, res, join(ROOT, 'public', path), TYPES[extname(path)], { immutable: path.startsWith('/fonts/') });
   } else if (!path.startsWith('/api/')) {
