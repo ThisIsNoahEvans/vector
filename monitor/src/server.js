@@ -44,7 +44,7 @@ const ICON_PATH = path.resolve(__dirname, '../assets/icon.svg');
 
 // Standalone mode remains available for existing monitor installations.
 const standalone = fileURLToPath(import.meta.url) === path.resolve(process.argv[1] || '');
-const PORT = Number(process.env.PORT) || 3780;
+const PORT = process.env.PORT?.trim() === '0' ? 0 : Number(process.env.PORT) || 3780;
 const HOST = process.env.HOST || '127.0.0.1';
 const T3_SERVICE_NAME = process.env.T3_SERVICE_NAME || 't3code.service';
 const ACTIVE_POLL_MS = 2_000;
@@ -882,7 +882,7 @@ server.on('error', (err) => {
 process.on('unhandledRejection', (err) => console.error('[unhandled rejection]', err?.message || err));
 
 if (standalone) server.listen(PORT, HOST, () => {
-  console.log(`agentpcmonitor listening on ${tlsOptions ? 'https' : 'http'}://${HOST}:${PORT} (auth ${transport.mode()})`);
+  console.log(`agentpcmonitor listening on ${tlsOptions ? 'https' : 'http'}://${HOST}:${server.address().port} (auth ${transport.mode()})`);
 });
 
 function shutdown() {

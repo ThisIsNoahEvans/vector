@@ -65,6 +65,7 @@ export function waitForServerReady(
   child,
   {
     readyText = 'listening',
+    readyPattern,
     timeoutMs = 10_000,
     maxStderrBytes = DEFAULT_MAX_STDERR_BYTES,
     stderrFlushMs = 150,
@@ -106,11 +107,12 @@ export function waitForServerReady(
       if (stdoutTail.length > tailMax) {
         stdoutTail = stdoutTail.slice(-tailMax);
       }
-      if (stdoutTail.includes(readyText)) {
+      const match = readyPattern?.exec(stdoutTail);
+      if (readyPattern ? match : stdoutTail.includes(readyText)) {
         if (settled) return;
         settled = true;
         cleanup();
-        resolve();
+        resolve(match);
       }
     };
 
