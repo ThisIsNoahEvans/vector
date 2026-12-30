@@ -19,6 +19,7 @@ function loadDecide(callImpl) {
     current: null,
     picked,
     pendingIds,
+    drafts: new Map(),
     innerWidth: 1024,
     $: () => null,
     drawList() {},
@@ -101,7 +102,10 @@ test('decide keeps failed ids selected and reports partial failures when a batch
   });
   const ids = makeIds(201);
   env.order = [...ids];
-  for (const id of ids) env.picked.add(id);
+  for (const id of ids) {
+    env.picked.add(id);
+    env.drafts.set('note:' + id, 'Still needed if the request fails');
+  }
 
   await env.decide(ids, '/api/approve', { pick: null, note: '' }, 'approved', () => {});
 
@@ -109,6 +113,7 @@ test('decide keeps failed ids selected and reports partial failures when a batch
   assert.equal(env.applied[0].ids.length, 199);
   assert.deepEqual([...env.picked].sort(), ['id-201', 'id-5']);
   assert.equal(env.pendingIds.size, 0);
+  assert.deepEqual([...env.drafts.keys()].sort(), ['note:id-201', 'note:id-5']);
   assert.equal(env.toasts[0].opts.error, true);
   assert.match(env.toasts[0].msg, /199 approved\. 2 failed: Already approved/);
 });
