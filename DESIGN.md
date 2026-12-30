@@ -10,6 +10,8 @@
 
 **First viewport**. Desktop shows a fixed rail with a folded V mark and a broad split workspace. A live machine table and waiting work lead to detail. On phones, collapse navigation and stack the two sections.
 
-**Form**. Operator's dispatch board, direction 7. Seed reference unavailable.
+**Host details**. Keep the selected machine visible across every infrastructure view. Lead with health, live CPU, memory and disk alongside active agents. Keep individual sensors, account usage and diagnostics below that summary.
+
+**Appearance**. Follow the system colour scheme by default. Remember a manual Light, Dark or Slate selection across both work and infrastructure. Use the shared colour variables for charts so they also follow theme changes.
 
 **Finish**. Verify the interface on desktop and phone, including cold start, real measurements, stale reports and keyboard use.

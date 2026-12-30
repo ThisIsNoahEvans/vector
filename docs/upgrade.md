@@ -9,3 +9,7 @@
 For rollback, wait for launches to finish, stop Vector and start the previous services against their own state. Keep any new SQLite work and event records. Restore a backup only after accounting for work that happened since it was taken. Do not replay uncertain approvals.
 
 The optional external runner scripts now require an explicit organisation allowlist. Configure `VECTOR_CI_ORG` and the runner directory prefix before upgrading those services. See [runner integration](../runners/README.md).
+
+## Dashboard bookmarks
+
+Old Vector links such as `/inspect/#machine/local/history` open the same host and section in the main workspace. New links use `/#machine/local/history`. A saved theme is kept on the same browser and origin. If you have Vector open during an upgrade, finish or copy any unsent replies before refreshing the page.
