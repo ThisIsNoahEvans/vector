@@ -247,23 +247,24 @@ test('shared workers generate one status digest, including idle turns between ob
   assert.equal(jobs.all().find(j => j.id === 1).state, 'needs_you');
 });
 
-test('a failed worker, lost contact and recovery reach Neon without re-launching or completing the job', async t => {
+test('failures wake Neon while normal recovery updates the board quietly', async t => {
   const { db, jobs, supervisor, machines, manager, approve, handover, launches, messages } = withHosts(t);
   await handover();
   await approve(1, { pick: { env: 'remote' } });
   await manager.supervise();
   supervisor.status = 'completed';
   for (const status of ['failed', 'unreachable', 'running']) {
-    db.exec('UPDATE runs SET last_tick=last_tick-100');
+    db.exec('UPDATE runs SET last_tick=last_tick-100, last_added=0');
     machines.recentThreads = async () => {
       if (status === 'unreachable') throw new Error('offline');
       return new Map([['worker-1', { threadId: 'worker-1', status }]]);
     };
     await manager.monitor();
     await manager.supervise();
-    assert.match(messages.at(-1), new RegExp('Jobs 1 — ' + status));
+    assert.equal(jobs.all()[0].worker_status, status);
+    if (status !== 'running') assert.match(messages.at(-1), new RegExp('Jobs 1 — ' + status));
   }
-  assert.equal(messages.length, 3);
+  assert.equal(messages.length, 2);
   assert.equal(launches.length, 1);
   assert.equal(jobs.all()[0].state, 'running');
 });
