@@ -6,8 +6,8 @@
 
 /* ---------- Tokens ---------- */
 
-:root,
-[data-theme="obsidian"] {
+:root:not(.vector-ui),
+:root:not(.vector-ui)[data-theme="obsidian"] {
   --bg: #111213;
   --rail: #161719;
   --surface: #1a1b1d;
@@ -35,7 +35,7 @@
   color-scheme: dark;
 }
 
-[data-theme="slate"] {
+:root:not(.vector-ui)[data-theme="slate"] {
   --bg: #0d131c;
   --rail: #111925;
   --surface: #151d29;
@@ -50,7 +50,7 @@
   --track: #2c3a4e;
 }
 
-[data-theme="light"] {
+:root:not(.vector-ui)[data-theme="light"] {
   --bg: #f3f4f4;
   --rail: #ffffff;
   --surface: #ffffff;
@@ -78,7 +78,7 @@
   color-scheme: light;
 }
 
-:root {
+:root:not(.vector-ui) {
   --ok-bg: color-mix(in srgb, var(--ok) 14%, transparent);
   --warn-bg: color-mix(in srgb, var(--warn) 14%, transparent);
   --bad-bg: color-mix(in srgb, var(--bad) 14%, transparent);
@@ -98,7 +98,7 @@
   font-size: 15px;
 }
 
-[data-density="compact"] {
+:root:not(.vector-ui)[data-density="compact"] {
   --pad: 14px;
   --gap: 12px;
   --row: 7px;
@@ -110,8 +110,8 @@
 /* ---------- Base ---------- */
 
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--bar-h) + 24px); }
-body {
+html:not(.vector-ui) { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--bar-h) + 24px); }
+body.telemetry {
   margin: 0;
   min-height: 100dvh;
   background: var(--bg);
@@ -121,6 +121,8 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-wrap: break-word;
 }
+/* The standalone viewer and Vector share only the specialist visualizations. */
+@scope (.telemetry) {
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 h1 { flex: none; font-size: 1.4rem; font-weight: 620; line-height: 1.2; letter-spacing: -0.015em; }
@@ -252,33 +254,33 @@ kbd { min-width: 20px; padding: 0 5px; border: 1px solid var(--line-strong); bor
 /* ---------- Which panels show ---------- */
 
 /* Hub panels show only while the hub is in scope (tabs.js also makes them inert). */
-body:not([data-scope-kind="local"]) [data-host-only] { display: none !important; }
+:scope:not([data-scope-kind="local"]) [data-host-only] { display: none !important; }
 
-/* Sections: body[data-sub] picks the [data-in] parts of the open view. */
-body[data-sub="now"] .panel [data-in]:not([data-in="now"]),
-body[data-sub="timeline"] .panel [data-in]:not([data-in="timeline"]),
-body[data-sub="activity"] .panel [data-in]:not([data-in="activity"]),
-body[data-sub="signals"] .panel [data-in]:not([data-in="signals"]),
-body[data-sub="notify"] .panel [data-in]:not([data-in="notify"]),
-body[data-sub="accounts"] .panel [data-in]:not([data-in="accounts"]),
-body[data-sub="projects"] .panel [data-in]:not([data-in="projects"]),
-body[data-sub="analytics"] .panel [data-in]:not([data-in="analytics"]),
-body[data-sub="system"] .panel [data-in]:not([data-in="system"]),
-body[data-sub="runners"] .panel [data-in]:not([data-in="runners"]),
-body[data-sub="worktrees"] .panel [data-in]:not([data-in="worktrees"]),
-body[data-sub="services"] .panel [data-in]:not([data-in="services"]),
-body[data-sub="history"] .panel [data-in]:not([data-in="history"]),
-body[data-sub="placement"] .panel [data-in]:not([data-in="placement"]),
-body[data-sub="maintenance"] .panel [data-in]:not([data-in="maintenance"]),
-body[data-sub="disks"] .panel [data-in]:not([data-in="disks"]),
-body[data-sub="docker"] .panel [data-in]:not([data-in="docker"]),
-body[data-sub="repos"] .panel [data-in]:not([data-in="repos"]) { display: none !important; }
+/* Sections: :scope[data-sub] picks the [data-in] parts of the open view. */
+:scope[data-sub="now"] .panel [data-in]:not([data-in="now"]),
+:scope[data-sub="timeline"] .panel [data-in]:not([data-in="timeline"]),
+:scope[data-sub="activity"] .panel [data-in]:not([data-in="activity"]),
+:scope[data-sub="signals"] .panel [data-in]:not([data-in="signals"]),
+:scope[data-sub="notify"] .panel [data-in]:not([data-in="notify"]),
+:scope[data-sub="accounts"] .panel [data-in]:not([data-in="accounts"]),
+:scope[data-sub="projects"] .panel [data-in]:not([data-in="projects"]),
+:scope[data-sub="analytics"] .panel [data-in]:not([data-in="analytics"]),
+:scope[data-sub="system"] .panel [data-in]:not([data-in="system"]),
+:scope[data-sub="runners"] .panel [data-in]:not([data-in="runners"]),
+:scope[data-sub="worktrees"] .panel [data-in]:not([data-in="worktrees"]),
+:scope[data-sub="services"] .panel [data-in]:not([data-in="services"]),
+:scope[data-sub="history"] .panel [data-in]:not([data-in="history"]),
+:scope[data-sub="placement"] .panel [data-in]:not([data-in="placement"]),
+:scope[data-sub="maintenance"] .panel [data-in]:not([data-in="maintenance"]),
+:scope[data-sub="disks"] .panel [data-in]:not([data-in="disks"]),
+:scope[data-sub="docker"] .panel [data-in]:not([data-in="docker"]),
+:scope[data-sub="repos"] .panel [data-in]:not([data-in="repos"]) { display: none !important; }
 
 /* The fleet summary of a view belongs to its first section. */
-body:not([data-sub=""], [data-sub="now"], [data-sub="accounts"], [data-sub="system"], [data-sub="disks"]) .scope-view { display: none; }
+:scope:not([data-sub=""], [data-sub="now"], [data-sub="accounts"], [data-sub="system"], [data-sub="disks"]) .scope-view { display: none; }
 /* The scope summary already counts agents outside the hub. */
-body:not([data-scope-kind="local"]) .view-overview .fa-kpis,
-body:not([data-scope-kind="local"]) .fa-summary { display: none; }
+:scope:not([data-scope-kind="local"]) .view-overview .fa-kpis,
+:scope:not([data-scope-kind="local"]) .fa-summary { display: none; }
 [hidden] { display: none !important; }
 
 /* ---------- Layout blocks ---------- */
@@ -288,7 +290,7 @@ body:not([data-scope-kind="local"]) .fa-summary { display: none; }
 .host-detail, .fleet-slots, .scope-view, .stack, .fa, .fa-part, .fleet-slot, .ov-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-content: start; }
 .scope-view:empty, .fleet-slot:empty, .fleet-slots:not(:has(> :not(:empty))) { display: none; }
 /* Outside the two-column views, wrappers dissolve so hidden sections leave no gap behind. */
-body:not([data-view="overview"], [data-sub="now"]) :is(.host-detail, .fleet-slots, .fleet-slot:not([data-in]), .fa) { display: contents; }
+:scope:not([data-view="overview"], [data-sub="now"]) :is(.host-detail, .fleet-slots, .fleet-slot:not([data-in]), .fa) { display: contents; }
 .fa-part:empty, #hub-attention:empty { display: none; }
 .card, .fa-card, .fv-section, .fv-card {
   min-width: 0;
@@ -718,7 +720,9 @@ input[type="checkbox"]:not(.switch) { flex: none; width: 18px; height: 18px; mar
 .fh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 26px 32px; margin-bottom: 14px; }
 .fh-card { display: grid; align-content: start; gap: 4px; min-width: 0; }
 .fh-card h3 .link-btn { min-height: 0; padding: 0; }
-.fh-card canvas { width: 100%; height: 110px; margin: 6px 0; border-block: 1px solid var(--line); }
+.fh-traces { margin: 12px 1px 3px; height: 156px; background: linear-gradient(to top, var(--line) 1px, transparent 1px) 0 0/100% 25%; border-top: 1px solid var(--line); }
+.fh-traces svg { width:100%; height:100%; overflow:visible; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.fh-axis { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; margin-bottom:12px; }
 .fh-meta { color: var(--muted); font-size: 0.93rem; }
 .fh-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-2); }
 .fh-legend b { display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; }
@@ -857,15 +861,15 @@ html:has(dialog[open]) { overflow: hidden; }
 /* ---------- Wide screens ---------- */
 
 @media (min-width: 1280px) {
-  body[data-scope-kind="all"] .view-overview, body[data-scope-kind="peer"] .view-overview { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; }
+  :scope[data-scope-kind="all"] .view-overview, :scope[data-scope-kind="peer"] .view-overview { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; }
 
 }
 /* What needs a person comes before the process list. */
 .view-agents .fleet-slots { order: -1; }
 @media (min-width: 1100px) {
-  body[data-scope-kind="local"][data-sub="now"] .view-agents { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  :scope[data-scope-kind="local"][data-sub="now"] .view-agents { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 }
-@media (min-width: 1800px) { :root { --gutter: 40px; } .content, .topbar .bar, .subnav { max-width: 1640px; } }
+@media (min-width: 1800px) { :scope { --gutter: 40px; } .content, .topbar .bar, .subnav { max-width: 1640px; } }
 
 /* ---------- Tablet: icon rail ---------- */
 
@@ -880,7 +884,7 @@ html:has(dialog[open]) { overflow: hidden; }
   .rl-work { display: none; }
 }
 @media (min-width: 760px) and (max-width: 1099px) {
-  :root { --rail-w: 64px; --gutter: 20px; }
+  :scope { --rail-w: 64px; --gutter: 20px; }
   .rail { align-items: center; }
   .rail .scope, .brand-text, .tab-label, .nav-meta, .foot-btn span:not(.dot), .foot-btn kbd, .foot-btn small { display: none; }
   .tab, .foot-btn { justify-content: center; width: 40px; min-height: 40px; padding: 0; }
@@ -895,7 +899,7 @@ html:has(dialog[open]) { overflow: hidden; }
 /* ---------- Phone ---------- */
 
 @media (max-width: 759px) {
-  :root, [data-density="compact"] { --gutter: 16px; --pad: 0px; --gap: 32px; --row: 12px; --control: 44px; --bar-h: 56px; font-size: 16px; }
+  :scope, [data-density="compact"] { --gutter: 16px; --pad: 0px; --gap: 32px; --row: 12px; --control: 44px; --bar-h: 56px; font-size: 16px; }
   [data-density="compact"] { --gap: 24px; --row: 8px; font-size: 15px; }
   html { scroll-padding-top: calc(var(--bar-h) + 64px + env(safe-area-inset-top)); }
   .rail { display: none; }
@@ -1071,30 +1075,4 @@ html:has(dialog[open]) { overflow: hidden; }
 .ci-history :is(th, td) { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
 .ci-history th:first-child { text-align: left; padding-left: 0; }
 .ci-history thead th { font-weight: 500; color: var(--muted); }
-
-.vector-links { display: none; }
-.vector-inspector .vector-links {
-  display: flex;
-  position: sticky;
-  top: 0;
-  z-index: var(--z-bar);
-  align-items: center;
-  padding: 0 var(--gutter);
-  gap: 22px;
-  height: 46px;
-  background: #151d33;
 }
-.vector-links a { display: flex; align-items: center; gap: 6px; color: #dee7ff; font-size: 13px; text-decoration: none; min-height: 40px; }
-.vector-links a:first-child { font-weight: 680; font-size: 18px; color: #fff; margin-right: auto; }
-.vector-links a:hover { text-decoration: underline; }
-.vector-inspector :is(.rail, .topbar) { top: 46px; }
-.vector-inspector .rail { height: calc(100dvh - 46px); }
-.vector-inspector[data-theme="light"] { --bg:#f4f6fa; --text:#17223b; --accent:#3454d4; --line:#dce2ed; }
-@media (max-width: 540px) {
-  .vector-inspector .vector-links { padding: 0 8px; gap: 8px; }
-  .vector-links a { font-size: 12px; }
-  .vector-links a:first-child { font-size: 0; gap: 0; }
-}
-
-.vector-inspector .view-title { flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.vector-inspector .subnav { scrollbar-width: thin; }

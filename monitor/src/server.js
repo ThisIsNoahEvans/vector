@@ -417,6 +417,7 @@ const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.svg', '.json', '.webmani
 
 const STATIC_FILES = new Map([
   ['/', path.join(PUBLIC_DIR, 'index.html')],
+  ['/panels.html', path.join(PUBLIC_DIR, 'panels.html')],
   ['/theme.js', path.join(PUBLIC_DIR, 'theme.js')],
   ['/style.css', path.join(PUBLIC_DIR, 'style.css')],
   ['/pcs.js', path.join(PUBLIC_DIR, 'pcs.js')],
@@ -454,7 +455,11 @@ async function loadStaticAsset(pathname) {
   const filePath = STATIC_FILES.get(pathname);
   if (!filePath) return null;
   try {
-    const raw = await fs.readFile(filePath);
+    let raw = await fs.readFile(filePath);
+    if (pathname === '/') {
+      const panels = await fs.readFile(path.join(PUBLIC_DIR, 'panels.html'), 'utf8');
+      raw = Buffer.from(raw.toString().replace('<!-- panels -->', () => panels));
+    }
     const ext = path.extname(filePath);
     const etag = `W/"${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16)}"`;
     const gzip = COMPRESSIBLE.has(ext) ? zlib.gzipSync(raw, { level: 9 }) : null;

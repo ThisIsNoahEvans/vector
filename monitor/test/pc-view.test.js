@@ -147,3 +147,14 @@ test('structured memory pressure and thermal readings are spelled out', () => {
   assert.match(html(pc({ memory: { total: 10, used: 1, pressure: { freePct: 4 } }, thermal: { speedLimitPct: 80 } })), /class="bad">4% free[\s\S]*CPU limited to 80%/);
   assert.doesNotMatch(html(pc({ memory: { total: 10, used: 1, pressure: {} }, thermal: {} })), /object Object|Reported</);
 });
+
+test('paired hosts keep the collector label, transport and freshness on drilldown', () => {
+  const pc = { ...fleet()[1], transport: 'companion', label: 'Build <node>' };
+  const online = renderScopeView('machine', pc.id, [pc], { now: NOW });
+  assert.match(online, /Build &lt;node&gt;/);
+  assert.match(online, /paired collector/);
+  assert.doesNotMatch(online, /SSH/);
+  const offline = renderScopeView('overview', pc.id, [{ ...pc, status: 'offline', seen: NOW - 60000 }], { now: NOW });
+  assert.match(offline, /Collector has stopped reporting.*last known/);
+  assert.doesNotMatch(offline, /SSH/);
+});

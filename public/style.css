@@ -2,17 +2,48 @@
 @font-face { font-family: 'Geist Mono'; src: url(/fonts/geist-mono.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f4f5f4, #151716); --surface: light-dark(#fdfdfd, #1c1f1d); --sunk: light-dark(#e9ebe9, #252927);
-  --line: light-dark(#d9dcd9, #333835); --text: light-dark(#1b1f1d, #e6e9e7); --muted: light-dark(#59615d, #9ca5a0);
-  --accent: light-dark(#1f5c43, #7cc4a1); --on-accent: light-dark(#fff, #10201a); --chosen: light-dark(#e1ebe5, #25332c);
-  --warn: light-dark(#8f3a16, #efa27d);
-  --warn-bg: light-dark(#fdf3ee, #2c1e18);
-  --shimmer: light-dark(#f3f5f3, #303532);
+  --bg: light-dark(#f5f7fb, #101219);
+  --surface: light-dark(#fff, #191d26);
+  --sunk: light-dark(#edf1f7, #242936);
+  --line: light-dark(#e0e4ee, #2d3342);
+  --text: light-dark(#192136, #e9edfa);
+  --muted: light-dark(#596982, #a8b6d1);
+  --accent: light-dark(#304fcb, #a6baff);
+  --chosen: light-dark(#e9efff, #263356);
+  --warn: light-dark(#9d441c, #ffbb8e);
+  --warn-bg: light-dark(#fff1e6, #442b24);
+  --ok: light-dark(#087253, #6cdebb);
+  --ok-bg: light-dark(#e3f6ef, #173b34);
+  --on-accent: light-dark(#fff,#142447);
+  --shimmer: light-dark(#f3f5fa,#303849);
+  --rail: #141a2a;
+  --gutter: clamp(20px, 2.4vw, 42px);
+}
+/* Shared Vector palette, resolved before the first frame. */
+:root[data-theme="light"] { color-scheme: light; }
+:root:is([data-theme="obsidian"], [data-theme="slate"]) { color-scheme: dark; }
+:root[data-theme="slate"] { --bg:#0d1523; --surface:#141f32; --rail:#101a2d; --line:#2b3a53; --sunk:#1d2b44; }
+:root {
+  --cpu: light-dark(#4269df,#8baaff);
+  --mem: light-dark(#09896e,#4ee3bd);
+  --disk: light-dark(#866acb,#c9a8ff);
+  --bad: light-dark(#b63037,#ff9399);
+  --bad-bg: light-dark(#ffebec,#43242e);
+  --hover: light-dark(#eef2fa,#232b3d);
+  --faint: light-dark(#64718b,#9aabc6);
+  --strong: light-dark(#c8d0e1,#48536b);
+  --mono: 'Geist Mono', ui-monospace, monospace;
+  font-size: 14px;
+  caret-color: var(--accent);
+  scrollbar-color: var(--strong) transparent;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body { margin: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: var(--bg); color: var(--text); font: 15px/1.5 Geist, system-ui, sans-serif; }
+body.sign-in { display: grid; grid-template-rows: auto; place-items: center; height: auto; min-height: 100dvh; padding: 24px 16px; }
+.sign-in main { width: min(100%, 390px); min-width: 0; }
+@scope (body.vector) to (#telemetry) {
 h1, h2, h3, p { margin: 0; }
 a { color: var(--accent); text-underline-offset: 2px; }
 code, pre, .num { font-family: 'Geist Mono', ui-monospace, monospace; font-size: .9em; }
@@ -245,7 +276,13 @@ dialog form { display: grid; gap: 14px; }
 .grip { width: 36px; padding: 0; border-color: transparent; background: none; cursor: grab; touch-action: none; }
 .is-dragging .grip { cursor: grabbing; }
 .grip span { width: 12px; height: 18px; background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) 0 0 / 6px 6px; }
-.login { width: min(360px, calc(100vw - 32px)); margin: 18vh auto 0; display: grid; gap: 10px; }
+.login { display: grid; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; padding: clamp(22px, 5vw, 32px); }
+.login h1 { display:flex; gap:10px; align-items:center; margin-bottom:14px; font-size:24px; letter-spacing:-.04em; }
+.login label { font-weight:560; }
+.login input, .login button { min-height:44px; font-size:16px; }
+.login button { margin-top:10px; }
+.login p { font-size:14px; color:var(--muted); overflow-wrap:anywhere; }
+.login [role="alert"] { color:var(--bad); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
@@ -301,3 +338,4 @@ dialog form { display: grid; gap: 14px; }
 .plan-status { justify-content: space-between; }
 .plan-live { color: var(--accent); }
 .plan-live::before { content: ''; display: inline-block; width: .55em; height: .55em; border-radius: 50%; background: currentColor; margin-right: .45em; vertical-align: .1em; }
+}

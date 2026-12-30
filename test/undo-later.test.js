@@ -7,7 +7,7 @@ for (const [count, on, sizes] of [[201, true, [200, 1]], [400, false, [200, 200]
     const page = await openPage({ issues: Array.from({ length: count }, (_, i) => issue(i + 1, { later: !on })) });
     if (!on) await page.go('later');
     page.$('.group input').click();
-    page.button(on ? 'Later' : 'Back to Decide', page.$('.detail')).click();
+    page.button(on ? 'Later' : 'Back to Issues', page.$('.detail')).click();
     await page.settle();
     page.button('Undo').click();
     await page.settle();

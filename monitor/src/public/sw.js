@@ -1,6 +1,6 @@
 const root = new URL(self.registration.scope).pathname;
 const cachePrefix = root === '/' ? 'apm-shell-' : 'vector-inspector-';
-const CACHE = cachePrefix + 'v17';
+const CACHE = cachePrefix + 'v18';
 const ASSETS = new Set([
   '/theme.js', '/pcs.js', '/mona-sans.woff2', '/geist-mono.woff2', '/style.css', '/app.js', '/fmt.js', '/prefs.js', '/charts.js', '/alerts.js',
   '/worktrees.js', '/timeline.js', '/history.js', '/forecast.js', '/actions.js',
@@ -22,6 +22,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
+  if (root !== '/') return; // Vector uses the existing push registration only.
   if (url.pathname === root) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
@@ -82,7 +83,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (!client) return self.clients.openWindow(root + '#alerts');
+    if (!client) return self.clients.openWindow('/#alerts');
     await client.focus();
     client.postMessage({ type: 'open-alerts' });
   })());

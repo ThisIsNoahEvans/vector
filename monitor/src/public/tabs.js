@@ -30,7 +30,7 @@ export const SUBS = {
     { id: 'worktrees', label: 'Worktrees', on: ['local'] },
     { id: 'services', label: 'Services' },
     { id: 'history', label: 'History' },
-    { id: 'placement', label: 'Pick a PC', on: ['all'] },
+    { id: 'placement', label: 'Pick a host', on: ['all'] },
     { id: 'maintenance', label: 'Maintenance' },
   ],
   storage: [
@@ -47,9 +47,31 @@ export function subsFor(view, kind) {
 
 const TITLES = { overview: 'Overview', ai: 'AI', agents: 'Agents', machine: 'Machine', storage: 'Storage' };
 
+const workspace = document.getElementById('telemetry');
+const surface = workspace || document.body;
+export function isMonitoring() {
+  return !document.hidden && (!workspace || !workspace.hidden);
+}
+
+// Auxiliary data belongs to its visible section. Return promptly when a
+// section reopens, coalesce repeat events and never run overlapping reads.
+export function scheduleSection(read, interval, visible = () => true) {
+  let pending = false, at = 0;
+  const tick = async () => {
+    if (!isMonitoring() || pending || !visible(getActiveTab(), getSub(), getScope()) || Date.now() - at < interval) return;
+    pending = true;
+    at = Date.now();
+    try { await read(); } finally { pending = false; }
+  };
+  tick();
+  setInterval(tick, interval);
+  for (const name of ['apm:tab', 'vector:route']) window.addEventListener(name, tick);
+  document.addEventListener('visibilitychange', tick);
+}
+
 const desktopTabs = [...document.querySelectorAll('.rail .tab')];
 const mobileTabs = [...document.querySelectorAll('.mobile-nav .mtab')];
-const panels = [...document.querySelectorAll('.panel')];
+const panels = [...(workspace || document).querySelectorAll('.panel')];
 const scopeHosts = [document.getElementById('scope-rail'), document.getElementById('scope-strip')].filter(Boolean);
 
 let current = 'overview';
@@ -94,6 +116,7 @@ export function getSub() {
 function hashFor(view, scope) {
   const sub = getSub();
   const tail = sub && sub !== subsFor(view, scopeKind(scope))[0].id ? `/${sub}` : '';
+  if (workspace && scope !== 'all') return `#${view}/${encodeURIComponent(scope)}${tail}`;
   if (!isMulti() || scope === 'all') return tail ? `#${view}/${isMulti() ? 'all' : 'local'}${tail}` : `#${view}`;
   return `#${view}/${encodeURIComponent(scope)}${tail}`;
 }
@@ -108,7 +131,9 @@ export function parseHash(hash) {
 }
 
 function writeHash(push) {
-  const next = hashFor(current, getScope());
+  if (workspace?.hidden || (workspace && !push && location.hash === '#alerts')) return;
+  const hash = hashFor(current, getScope());
+  const next = workspace ? hash.replace(/^#overview/, '#host') : hash;
   if (location.hash === next) return;
   if (push) history.pushState(null, '', next);
   else history.replaceState(null, '', next);
@@ -117,23 +142,25 @@ function writeHash(push) {
 function applyChrome() {
   const scope = getScope();
   const kind = scopeKind(scope);
-  document.body.dataset.view = current;
-  document.body.dataset.scopeKind = kind;
-  document.body.dataset.sub = getSub();
-  document.body.classList.toggle('multi', isMulti());
+  surface.dataset.view = current;
+  surface.dataset.scopeKind = kind;
+  surface.dataset.sub = getSub();
+  surface.classList.toggle('multi', isMulti());
   // inert keeps hidden hub controls out of the tab order and screen readers.
   for (const el of document.querySelectorAll('[data-host-only]')) el.inert = kind !== 'local';
 
   const pc = pcs.find((p) => p.id === scope);
   const crumb = document.getElementById('scope-crumb');
-  if (crumb) crumb.textContent = !isMulti() ? '' : scope === 'all' ? 'All PCs' : pc ? pcName(pc) : '';
+  if (crumb) crumb.textContent = scope === 'all' ? 'All hosts' : pc ? pcName(pc) : 'Connecting…';
   document.getElementById('scope-back')?.classList.toggle('hidden', !isMulti() || scope === 'all');
-  document.getElementById('scope-switch')?.classList.toggle('hidden', !isMulti());
+  const switcher = document.getElementById('scope-switch');
+  switcher?.classList.toggle('hidden', !workspace && !isMulti());
+  if (switcher) switcher.disabled = !isMulti();
   const dot = document.getElementById('scope-dot');
   if (dot) dot.className = `sdot ${pc ? pc.status : pcs.every((p) => p.status === 'online') ? 'online' : 'stale'}`;
   const titleEl = document.getElementById('view-title');
   if (titleEl) titleEl.textContent = !isMulti() && pc ? TITLES[current] + ' · ' + pcName(pc) : TITLES[current];
-  document.title = isMulti() && crumb?.textContent ? `${TITLES[current]} · ${crumb.textContent} · Vector` : 'Vector';
+  if (!workspace) document.title = isMulti() && crumb?.textContent ? `${TITLES[current]} · ${crumb.textContent} · Vector` : 'Vector';
   renderScopeSelector();
   renderSubnav();
 }
@@ -219,9 +246,10 @@ export function selectTab(name, { focus = false, persist = true, highlight = nul
   if (persist) {
     if (isMulti()) store.set('scope', getScope());
     if (getSub()) store.set(`sub:${name}`, getSub());
-    writeHash(push);
+    writeHash(push || !!workspace);
   }
-  document.querySelector('.content')?.scrollTo(0, 0);
+  if (workspace) workspace.scrollTop = 0;
+  else document.querySelector('.content')?.scrollTo(0, 0);
   window.scrollTo?.(0, 0);
   notify(highlight);
   if (highlight) flash(highlight);
@@ -249,7 +277,7 @@ export function configurePCs(list) {
 function renderScopeSelector() {
   const scope = getScope();
   const online = pcs.filter((p) => p.status === 'online').length;
-  const opts = [{ id: 'all', name: 'All PCs', meta: `${online}/${pcs.length} online`, status: online === pcs.length ? 'online' : 'stale' }]
+  const opts = [{ id: 'all', name: 'All hosts', meta: `${online}/${pcs.length} online`, status: online === pcs.length ? 'online' : 'stale' }]
     .concat(pcs.map((p) => ({ id: p.id, name: pcName(p), meta: scopeMeta(p), status: p.status, hub: p.id === 'local' })));
   const html = isMulti() ? opts.map((o) => `<button type="button" role="radio" class="scope-opt ${o.id === 'all' ? 'all' : ''}" data-scope="${esc(o.id)}"
       aria-checked="${o.id === scope}" tabindex="${o.id === scope ? 0 : -1}">
@@ -332,7 +360,7 @@ document.addEventListener('click', (e) => {
 
 // 0 = All PCs, [ / ] = previous / next PC. Same guards as the other single-key shortcuts.
 document.addEventListener('keydown', (e) => {
-  if (!isMulti() || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!isMonitoring() || !isMulti() || e.metaKey || e.ctrlKey || e.altKey) return;
   const el = document.activeElement;
   if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
   if (document.querySelector('dialog[open]')) return;
@@ -345,19 +373,26 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
+function locationTarget() {
+  if (!workspace) return parseHash(location.hash);
+  if (workspace.hidden || location.hash === '#overview') return null;
+  return parseHash(location.hash.replace(/^#host(?=\/|$)/, '#overview').replace(/^#alerts$/, '#overview'));
+}
 function applyLocation() {
-  const parsed = parseHash(location.hash);
+  const parsed = locationTarget();
   if (!parsed) return;
   const sub = parsed.sub || subsFor(parsed.view, scopeKind(parsed.scope))[0]?.id || null;
   if (parsed.view === current && parsed.scope === getScope() && sub === (getSub() || null)) return;
   selectTab(parsed.view, { scope: parsed.scope, sub, persist: false });
 }
+window.addEventListener('vector:route', applyLocation);
 window.addEventListener('popstate', applyLocation);
 window.addEventListener('hashchange', applyLocation);
 
 for (const view of Object.keys(SUBS)) requestedSub[view] = store.get(`sub:${view}`);
-const initial = parseHash(location.hash);
-if (initial?.sub) requestedSub[initial.view] = initial.sub;
+const initial = locationTarget();
+if (initial && workspace) requestedSub[initial.view] = initial.sub;
+else if (initial?.sub) requestedSub[initial.view] = initial.sub;
 selectTab(initial?.view || 'overview', {
   persist: false,
   scope: initial ? initial.scope : store.get('scope') || 'all',

@@ -10,7 +10,7 @@ import {
 import { getForecasts } from './forecast.js';
 import { getPrefs, OVERVIEW_WIDGETS, setPref, subscribePrefs, toggleHideAccount, togglePinAccount } from './prefs.js';
 import { applyFleetDelta, attentionList, combinedAttention, fleetAttention, navMeta, normalizePCs, renderScopeView, scopedPCs, scopedRunners } from './pcs.js';
-import { configurePCs, getActiveTab, getScope, isMulti, selectScope, setSubSeverity } from './tabs.js';
+import { configurePCs, getActiveTab, getSub, isMonitoring, getScope, isMulti, selectScope, setSubSeverity } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -62,7 +62,7 @@ function updateLiveIndicator() {
   const hint = $('live-action');
   setText($('more-live-text'), paused ? 'Resume live updates' : 'Pause live updates');
   // The bar says so whenever the numbers on screen are not live.
-  document.body.dataset.stream = paused ? 'paused' : streamStatus;
+  (document.getElementById('telemetry') || document.body).dataset.stream = paused ? 'paused' : streamStatus;
   if (!btn) return;
   btn.classList.toggle('paused', paused);
   btn.classList.toggle('off', !paused && streamStatus === 'off');
@@ -539,7 +539,8 @@ function renderLimits(l, force = false) {
     ovList = sortAccounts(ovList, sortMode, pins);
     setHtml(compactEl, ovList.length
       ? ovList.map((a) => compactLimitRow(a, mode, pins, fMap)).join('')
-      : '<div class="empty">No accounts match this filter</div>');
+      : l.accounts.length ? '<div class="empty">No accounts match this filter.</div>'
+        : '<div class="empty">No AI accounts reported by this host.</div>');
   }
 
   // Full AI view
@@ -560,7 +561,8 @@ function renderLimits(l, force = false) {
     list = sortAccounts(list, aiSort, pins);
     setHtml($('limits-grid'), list.length
       ? list.map((a) => fullLimitRow(a, mode, pins, fMap)).join('')
-      : '<div class="empty">No accounts match this filter</div>');
+      : l.accounts.length ? '<div class="empty">No accounts match this filter.</div>'
+        : '<div class="empty">No AI accounts reported by this host.</div>');
   }
 }
 
@@ -1141,7 +1143,7 @@ export function inspectAccount(id) {
 
 function renderNow() {
   rafPending = false;
-  if (!snap || paused) return;
+  if (!snap || paused || !isMonitoring()) return;
   const s = snap;
   const h = s.system.host;
   const hostKey = `${isMulti()}|${h.hostname}|${Math.floor(h.uptimeSec / 60)}`;
@@ -1157,16 +1159,17 @@ function renderNow() {
 
   renderNavAndAttention(s);
   renderScopeSection(s);
-  renderRunners(s.runners, timeTick);
+  const tab = getActiveTab(), section = getSub();
+  const summary = tab === 'overview';
+  if (summary || section === 'runners') renderRunners(s.runners, timeTick);
   renderFleetSlots(s);
   // Hub panels render only while the hub is in scope; elsewhere they stay hidden and inert.
   if (getScope() !== 'local') return;
-  renderHero(s);
-  renderSensors(s);
-  renderLimits(s.limits, timeTick);
-  renderT3(s.t3);
-  renderProcs();
-  renderStorage(s.storage, s.docker);
+  if (summary) renderHero(s);
+  if (summary || section === 'system') { renderSensors(s); renderProcs(); }
+  if (summary || tab === 'ai') renderLimits(s.limits, timeTick);
+  if (summary || tab === 'agents') renderT3(s.t3);
+  if (summary || tab === 'storage') renderStorage(s.storage, s.docker);
 }
 
 /* ---------- Fleet Scope Views & Feature Slots ---------- */
@@ -1586,7 +1589,11 @@ subscribePrefs((_, key) => {
   forceRenderAll();
 });
 
-window.addEventListener('apm:tab', () => forceRenderAll());
+window.addEventListener('apm:tab', () => {
+  // A newly chosen scope must never display the previous host’s paused data.
+  if (paused) togglePause();
+  forceRenderAll();
+});
 window.addEventListener('apm:forecasts', () => {
   if (!snap) return;
   renderLimits(snap.limits, true);
@@ -1596,12 +1603,12 @@ onActionsReady(() => forceRenderAll());
 
 /* ---------- SSE Connection & Reconnection ---------- */
 
-async function fetchOnce() {
+async function fetchOnce(source) {
   try {
     const res = await fetch('/api/stats', { cache: 'no-store' });
     if (!res.ok) return;
     const { snapshot, history: hist, revs: nextRevs } = await res.json();
-    if (snapshot) applyFullState(snapshot, hist, nextRevs);
+    if (snapshot && source === stream && (!snap || snapshot.ts > snap.ts)) applyFullState(snapshot, hist, nextRevs);
   } catch {}
 }
 
@@ -1620,32 +1627,40 @@ function connect() {
   stream?.close();
   if (initFallbackTimer) clearTimeout(initFallbackTimer);
 
+  if (!isMonitoring()) { stream = null; return; }
+  streamStatus = 'connecting';
+  updateLiveIndicator();
   let gotInit = false;
   initFallbackTimer = setTimeout(() => {
-    if (!gotInit && !snap) fetchOnce();
+    if (!gotInit && es === stream) fetchOnce(es);
   }, 1500);
 
   const es = (stream = new EventSource('/api/stream'));
   es.addEventListener('open', () => {
+    if (es !== stream) return;
     streamStatus = 'live';
     updateLiveIndicator();
     $('btn-reauth')?.classList.add('hidden');
   });
   es.addEventListener('init', (ev) => {
+    if (es !== stream) return;
     gotInit = true;
     clearTimeout(initFallbackTimer);
     const d = JSON.parse(ev.data);
     applyFullState(d.snapshot, d.history || [], d.revs);
   });
   es.addEventListener('tick', (ev) => {
+    if (es !== stream) return;
     applyDeltaTick(JSON.parse(ev.data));
   });
   es.addEventListener('alerts', (ev) => {
+    if (es !== stream) return;
     try {
       window.dispatchEvent(new CustomEvent('apm:alerts', { detail: JSON.parse(ev.data) }));
     } catch {}
   });
   es.addEventListener('error', () => {
+    if (es !== stream) return;
     streamStatus = 'off';
     updateLiveIndicator();
     checkSignIn();
@@ -1654,15 +1669,17 @@ function connect() {
 
 applyOverviewLayout();
 updateLiveIndicator();
-connect();
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
+function syncStream() {
+  if (!isMonitoring()) {
     clearTimeout(initFallbackTimer);
     stream?.close();
     stream = null;
   } else if (!stream) {
-    history = [];
     connect();
+    forceRenderAll();
   }
-});
+}
+syncStream();
+document.addEventListener('visibilitychange', syncStream);
+window.addEventListener('vector:route', syncStream);
+window.addEventListener('vector:refresh', () => { if (isMonitoring()) connect(); });

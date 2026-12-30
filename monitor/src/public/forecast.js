@@ -1,3 +1,4 @@
+import { scheduleSection } from './tabs.js';
 // Forecasts store (for inline disk & AI limit ETA pills) + interactive Storage root-disk trend chart.
 import { renderInteractiveChart } from './charts.js';
 import { getActiveTab } from './tabs.js';
@@ -97,6 +98,4 @@ window.addEventListener('apm:tab', (e) => {
   }
 });
 
-poll();
-setInterval(poll, 60_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+scheduleSection(poll, 60_000, (tab) => ['overview', 'ai', 'storage'].includes(tab));

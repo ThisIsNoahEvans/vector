@@ -1,3 +1,4 @@
+import { scheduleSection } from './tabs.js';
 // Interactive Agent Timeline (searchable, filterable, synchronized load crosshair)
 // + Overview's interactive Activity chart (range switcher & clickable series toggles).
 import { renderInteractiveChart, timeTicks } from './charts.js';
@@ -293,7 +294,5 @@ subscribePrefs((_, key) => {
 
 window.addEventListener('apm:tab', scheduleRedraw);
 window.addEventListener('apm:widgets', scheduleRedraw);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
-refresh();
-setInterval(refresh, 60_000);
+scheduleSection(refresh, 60_000, (tab, sub, host) => host === 'local' && (tab === 'overview' || sub === 'timeline'));

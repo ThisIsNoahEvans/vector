@@ -1,0 +1,363 @@
+<div class="content" id="content" tabindex="-1">
+        <section class="panel view-overview" id="tab-overview" role="tabpanel" data-panel="overview">
+          <div class="scope-view" id="sv-overview"></div>
+          <div class="host-detail ov" data-host-only>
+          <section id="hub-attention" class="fv-section"></section>
+          <section class="hero card" id="hero-grid" aria-label="Hub readings">
+            <article class="metric" id="m-cpu" tabindex="0" role="button" aria-label="CPU history"></article>
+            <article class="metric" id="m-mem" tabindex="0" role="button" aria-label="Memory history"></article>
+            <article class="metric" id="m-gpu" tabindex="0" role="button" aria-label="GPU history"></article>
+            <article class="metric" id="m-disk" tabindex="0" role="button" aria-label="Disk and I/O history"></article>
+          </section>
+
+          <div class="ov-grid" id="ov-grid">
+            <div class="ov-col" id="ov-col-main"></div>
+            <div class="ov-col" id="ov-col-side"></div>
+          </div>
+
+          <!-- Overview widgets, mounted into the columns per user prefs -->
+          <div id="ov-pool" class="hidden">
+            <section class="card widget" id="w-ai" data-widget="ai">
+              <div class="card-head"><h2>AI allowance</h2><span id="ov-limits-meta" class="meta"></span><div class="head-controls"><div class="seg" id="ov-limits-filter" role="group" aria-label="Filter accounts"><button type="button" class="active" data-f="all" aria-pressed="true">All</button><button type="button" data-f="ready" aria-pressed="false">Ready</button></div><div class="seg" data-limits-mode role="group" aria-label="Show allowance as"><button type="button" data-mode="left" aria-pressed="false">Left</button><button type="button" data-mode="used" aria-pressed="false">Used</button></div><a class="link-btn" href="#ai" data-goto="ai">Accounts</a></div></div>
+              <div id="limits-compact" class="limits-compact"></div>
+            </section>
+            <section class="card widget" id="w-activity" data-widget="activity">
+              <div class="card-head"><h2>Activity</h2><div class="head-controls"><div class="seg" id="ov-act-range" role="group" aria-label="Activity range"><button type="button" data-range="24h" class="active" aria-pressed="true">24h</button><button type="button" data-range="7d" aria-pressed="false">7d</button></div><a class="link-btn" href="#agents" data-goto="agents" data-goto-sub="timeline">Timeline</a></div></div>
+              <div class="series-toggles" id="ov-series-toggles">
+                <button type="button" class="series-pill active" data-series="cpu"><i style="background:var(--cpu)"></i>CPU</button>
+                <button type="button" class="series-pill active" data-series="mem"><i style="background:var(--mem)"></i>RAM</button>
+                <button type="button" class="series-pill active" data-series="agents"><i style="background:var(--gpu)"></i>Agents</button>
+              </div>
+              <div id="ov-activity" class="chart-box"></div>
+            </section>
+            <section class="card widget" id="w-agents" data-widget="agents">
+              <div class="card-head"><h2>Agent processes</h2><span id="ov-agents-meta" class="meta"></span><div class="head-controls"><a class="link-btn" href="#agents" data-goto="agents" data-goto-sub="now">Agents</a></div></div>
+              <div id="ov-agents" class="rows"></div>
+            </section>
+            <section class="card widget" id="w-runners" data-widget="runners">
+              <div class="card-head"><h2>Runners</h2><span id="ov-runners-meta" class="meta"></span><div class="head-controls"><a class="link-btn" href="#machine" data-goto="machine" data-goto-sub="runners">Runners</a></div></div>
+              <div id="ov-runners"></div>
+            </section>
+            <section class="card widget" id="w-thermals" data-widget="thermals">
+              <div class="card-head"><h2>Thermals and power</h2><div class="head-controls"><a class="link-btn" href="#machine" data-goto="machine" data-goto-sub="system">System</a></div></div>
+              <div id="ov-thermals" class="sensor-grid"></div>
+            </section>
+            <section class="card widget" id="w-processes" data-widget="processes">
+              <div class="card-head"><h2>Top processes</h2><span id="ov-procs-meta" class="meta"></span><div class="head-controls"><a class="link-btn" href="#machine" data-goto="machine" data-goto-sub="system">System</a></div></div>
+              <div id="ov-procs" class="compact-table"></div>
+            </section>
+            <section class="card widget" id="w-storage" data-widget="storage">
+              <div class="card-head"><h2>Storage</h2><span id="ov-storage-meta" class="meta"></span><div class="head-controls"><a class="link-btn" href="#storage" data-goto="storage" data-goto-sub="disks">Disks</a></div></div>
+              <div id="ov-storage" class="fs-list"></div>
+            </section>
+            <section class="card widget" id="w-usage" data-widget="usage">
+              <div class="card-head"><h2>Usage by project</h2><span id="ov-usage-meta" class="meta"></span><div class="head-controls"><a class="link-btn" href="#ai" data-goto="ai" data-goto-sub="projects">Projects</a></div></div>
+              <div id="ov-usage" class="compact-table"></div>
+            </section>
+          </div>
+          </div>
+          <div class="fleet-slots" data-slots="overview"></div>
+        </section>
+
+        <section class="panel view-ai hidden" id="tab-ai" role="tabpanel" data-panel="ai">
+          <div class="scope-view" id="sv-ai"></div>
+          <div class="host-detail ai" data-host-only>
+          <section class="card" data-in="accounts">
+            <div class="card-head"><h2>Accounts</h2><span id="limits-meta" class="meta"></span>
+              <div class="head-controls"><div class="seg" data-limits-mode role="group" aria-label="Show allowance as"><button type="button" data-mode="left" aria-pressed="false">Left</button><button type="button" data-mode="used" aria-pressed="false">Used</button></div><button id="btn-refresh-limits" class="btn" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 6M20 5v6h-6"/></svg>Refresh</button></div>
+            </div>
+            <div class="toolbar">
+              <input id="ai-search" class="input grow" type="search" placeholder="Find an account" aria-label="Filter AI accounts">
+              <select id="ai-sort" class="select" aria-label="Sort accounts">
+                <option value="headroom">Most left first</option>
+                <option value="pressure">Most used first</option>
+                <option value="reset">Resetting soonest</option>
+                <option value="name">Name</option>
+              </select>
+              <div id="ai-providers" class="pill-bar" role="group" aria-label="Provider"></div>
+            </div>
+            <div id="limits-grid" class="rows"></div>
+          </section>
+
+          <section class="card" data-in="projects">
+            <div class="card-head"><h2>Usage by project</h2><span id="usage-meta" class="meta"></span></div>
+            <div class="toolbar"><input id="usage-search" class="input grow" type="search" placeholder="Find a project" aria-label="Filter projects"></div>
+            <div id="usage-body"></div>
+          </section>
+          </div>
+          <div class="fleet-slots" data-slots="ai"></div>
+        </section>
+
+        <section class="panel view-agents hidden" id="tab-agents" role="tabpanel" data-panel="agents">
+          <div class="scope-view" id="sv-agents"></div>
+          <div class="host-detail agents-tab" data-host-only>
+          <section class="card" data-in="now">
+            <div class="card-head"><h2>Agent processes</h2><span id="t3-meta" class="meta"></span></div>
+            <div id="agents" class="rows"></div>
+          </section>
+
+          <section class="card timeline" id="timeline" data-in="timeline">
+            <div class="card-head"><h2>Runs</h2>
+              <div class="head-controls"><div class="seg tl-ranges" role="group" aria-label="Timeline range"><button type="button" class="tl-range active" data-range="24h">24h</button><button type="button" class="tl-range" data-range="7d">7d</button></div></div>
+            </div>
+            <p id="tl-stats" class="tl-stats"></p>
+            <div class="toolbar">
+              <div class="seg" id="tl-state-filter" role="group" aria-label="Filter by state"></div>
+              <div class="field grow"><label for="tl-search">Filter runs</label><input id="tl-search" class="input" type="search" placeholder="Thread or project"></div>
+            </div>
+            <div id="tl-load" class="tl-load chart-box"></div>
+            <div id="tl-body" class="tl-body"></div>
+            <div id="tl-tip" class="chart-tip hidden"></div>
+          </section>
+          </div>
+          <div class="fleet-slots" data-slots="agents"></div>
+        </section>
+
+        <section class="panel view-machine hidden" id="tab-machine" role="tabpanel" data-panel="machine">
+          <div class="scope-view" id="sv-machine"></div>
+          <div class="host-detail machine" data-host-only>
+          <section class="card" data-in="system">
+            <div class="card-head"><h2>Temperatures and power</h2></div>
+            <div id="sensors-strip" class="sensor-grid"></div>
+          </section>
+
+          <section class="card" data-in="system">
+            <div class="card-head"><h2>Processes</h2><span id="procs-meta" class="meta"></span></div>
+            <div class="toolbar">
+              <input id="proc-search" class="input grow" type="search" placeholder="Find a process" aria-label="Filter processes">
+              <div class="seg" role="group" aria-label="Sort processes"><button id="tab-cpu" type="button" class="active" aria-pressed="true">CPU</button><button id="tab-mem" type="button" aria-pressed="false">RAM</button></div>
+            </div>
+            <div id="procs" class="rows"></div>
+          </section>
+
+          <section class="card" id="worktrees-card" data-in="worktrees">
+            <div class="card-head"><h2>Worktrees</h2><span id="wt-meta" class="meta"></span></div>
+            <div class="toolbar">
+              <input id="wt-search" class="input grow" type="search" placeholder="Find a project, branch or port" aria-label="Filter worktrees">
+              <div class="seg" id="wt-filter" role="group" aria-label="Filter worktrees"><button type="button" data-f="all" class="active" aria-pressed="true">All</button><button type="button" data-f="active" aria-pressed="false">Active</button><button type="button" data-f="orphans" aria-pressed="false">Orphans</button></div>
+            </div>
+            <div id="wt-table"></div>
+          </section>
+          </div>
+          <section class="card" data-in="runners">
+            <div class="card-head"><h2>GitHub runners</h2><span id="runners-meta" class="meta"></span>
+              <div class="head-controls"><div class="seg" id="runners-filter" role="group" aria-label="Filter runners"><button type="button" data-f="all" class="active" aria-pressed="true">All</button><button type="button" data-f="busy" aria-pressed="false">Busy</button><button type="button" data-f="issues" aria-pressed="false">Issues</button></div></div>
+            </div>
+            <div id="runners-alerts"></div>
+            <details class="ci-history">
+              <summary>CI performance · last 7 days</summary>
+              <p>Start p95 is the time by which 95% of sampled jobs started after creation, including dependency waits. CPU and RAM cover runner services. Host load covers the whole machine.</p>
+              <div id="ci-history"></div>
+            </details>
+            <div id="runners-grid" class="rows runners-list"></div>
+          </section>
+
+          <div class="fleet-slots" data-slots="machine"></div>
+        </section>
+
+        <section class="panel view-storage hidden" id="tab-storage" role="tabpanel" data-panel="storage">
+          <div class="scope-view" id="sv-storage"></div>
+          <div class="host-detail storage" data-host-only>
+          <div class="split" data-in="disks">
+            <section class="card">
+              <div class="card-head"><h2>Disks</h2><span id="storage-meta" class="meta"></span>
+                <div class="head-controls"><button id="btn-refresh-storage" class="btn" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 6M20 5v6h-6"/></svg>Rescan</button></div>
+              </div>
+              <div id="fs-list" class="fs-list"></div>
+              <div class="sub-bar"><h3>Largest directories</h3><div id="dir-filter" class="pill-bar" role="group" aria-label="Directory category"></div></div>
+              <div id="dirs" class="dirs"></div>
+            </section>
+            <div class="stack">
+              <section class="card">
+                <div class="card-head"><h2>Root disk</h2><span id="disk-trend-meta" class="meta"></span>
+                  <div class="head-controls"><div class="seg" id="disk-trend-range" role="group" aria-label="Disk trend range"><button type="button" data-range="24h" aria-pressed="false">24h</button><button type="button" data-range="7d" class="active" aria-pressed="true">7d</button><button type="button" data-range="30d" aria-pressed="false">30d</button></div></div>
+                </div>
+                <div id="disk-trend" class="chart-box"></div>
+              </section>
+              <section class="card">
+                <div class="card-head"><h2>Drive health</h2><span id="smart-meta" class="meta"></span></div>
+                <div id="smart" class="dirs"></div>
+              </section>
+              <section class="card">
+                <div class="card-head"><h2>Cleanup</h2></div>
+                <p class="note">Removes stale caches, temp directories and idle runner checkouts. Busy runners and Docker volumes are left alone.</p>
+                <div id="cleanup-banner" class="banner hidden" role="status"></div>
+                <div class="btns"><button id="btn-dry-cleanup" class="btn" type="button">Preview</button><button id="btn-run-cleanup" class="btn danger" type="button">Clean up</button></div>
+              </section>
+            </div>
+          </div>
+
+          <section class="card" data-in="docker">
+            <div class="card-head"><h2>Docker</h2><span id="docker-meta" class="meta"></span>
+              <div class="head-controls"><button id="btn-docker-prune" class="btn hidden" type="button">Prune cache</button></div>
+            </div>
+            <div id="docker" class="docker"></div>
+            <div id="docker-containers" class="rows"></div>
+          </section>
+          </div>
+          <div class="fleet-slots" data-slots="storage"></div>
+        </section>
+</div>
+  <!-- PC switcher -->
+  <dialog id="scope-sheet" class="sheet" aria-labelledby="scope-sheet-title">
+    <div class="drawer-head"><h2 id="scope-sheet-title">Choose a host</h2><button class="icon-btn" type="button" data-close-sheet aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+    <div class="scope" id="scope-strip" role="radiogroup" aria-label="Computers in scope"></div>
+  </dialog>
+
+  <!-- Phone menu -->
+  <dialog id="more-sheet" class="sheet" aria-label="More">
+    <div class="menu">
+      <button id="btn-top-cmd" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search</button>
+      <button id="btn-top-live" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span id="more-live-text">Pause live updates</span></button>
+      <button id="btn-top-customize" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Customize</button>
+      <button id="btn-mobile-host" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>Hub system details</button>
+      <button type="button" data-close-sheet><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>Close</button>
+    </div>
+  </dialog>
+
+  <!-- Alerts Drawer -->
+  <dialog id="alerts-sheet" class="drawer">
+    <div class="drawer-head">
+      <h2>Alerts</h2>
+      <div class="seg" id="alerts-tabs" role="group" aria-label="Alerts section">
+        <button type="button" class="active" data-atab="now" aria-pressed="true">Now</button>
+        <button type="button" data-atab="activity" aria-pressed="false">History<span id="alerts-badge" class="count hidden"></span></button>
+        <button type="button" data-atab="settings" aria-pressed="false">Settings</button>
+      </div>
+      <button id="btn-alerts-close" class="icon-btn" type="button" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <div id="push-message" class="banner hidden" role="status"></div>
+
+      <div id="alerts-pane-now" class="drawer-pane"><div id="issues-list"></div></div>
+
+      <div id="alerts-pane-activity" class="drawer-pane hidden">
+        <div class="history-filters">
+          <input id="alerts-search" class="input" type="search" placeholder="Search alerts…" aria-label="Search alerts">
+          <select id="alerts-cat" class="select" aria-label="Category"></select>
+          <select id="alerts-time" class="select" aria-label="Time">
+            <option value="0">Any time</option>
+            <option value="3600000">1h</option>
+            <option value="86400000">24h</option>
+            <option value="604800000">7d</option>
+          </select>
+        </div>
+        <div id="alerts-list" class="alerts-list"></div>
+      </div>
+
+      <div id="alerts-pane-settings" class="drawer-pane hidden">
+        <div class="setting-block">
+          <div class="setting-row">
+            <div>
+              <strong>Push notifications</strong>
+              <p id="push-status" class="muted small"></p>
+            </div>
+            <button id="btn-push-enable" class="btn primary hidden" type="button">Enable</button>
+          </div>
+          <div id="push-on" class="btns wrap hidden">
+            <button id="btn-push-test" class="btn ghost" type="button">Test push</button>
+            <button id="btn-push-test-digest" class="btn ghost" type="button">Test digest</button>
+            <button id="btn-push-disable" class="btn danger" type="button">Disable</button>
+          </div>
+        </div>
+
+        <div id="push-categories" class="cats"></div>
+
+        <div id="push-controls" class="setting-stack hidden">
+          <div class="setting-block">
+            <h3>Snooze</h3>
+            <div class="snooze-row">
+              <select id="snooze-category" class="select" aria-label="Snooze category"></select>
+              <select id="snooze-for" class="select" aria-label="Snooze for">
+                <option value="1h">1h</option>
+                <option value="4h">4h</option>
+                <option value="tomorrow">Tomorrow 08:00</option>
+              </select>
+              <button id="btn-snooze" class="btn ghost" type="button">Snooze</button>
+            </div>
+            <div id="snooze-active" class="snooze-active"></div>
+          </div>
+
+          <form id="quiet-form" class="setting-block">
+            <div class="setting-row">
+              <strong>Quiet hours</strong>
+              <input type="checkbox" class="switch" id="quiet-enabled">
+            </div>
+            <div class="quiet-times">
+              <label class="field-inline"><span>From</span><input class="input" type="time" id="quiet-start" value="22:00"></label>
+              <label class="field-inline"><span>To</span><input class="input" type="time" id="quiet-end" value="07:00"></label>
+            </div>
+            <label class="setting-row">
+              <span class="small">Allow critical alerts</span>
+              <input type="checkbox" class="switch" id="quiet-bypass" checked>
+            </label>
+            <button class="btn ghost" type="submit">Save quiet hours</button>
+          </form>
+        </div>
+
+        <details id="thresholds-box" class="setting-block">
+          <summary>Thresholds</summary>
+          <form id="thresholds-form" class="form-grid"></form>
+          <div class="btns">
+            <button id="btn-thr-save" class="btn primary" type="button">Save</button>
+            <button id="btn-thr-reset" class="btn ghost" type="button">Reset</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Customize Drawer -->
+  <dialog id="customize-sheet" class="drawer">
+    <div class="drawer-head">
+      <h2>Customize</h2>
+      <button id="btn-customize-reset" class="btn ghost" type="button">Reset</button>
+      <button id="btn-customize-close" class="icon-btn" type="button" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-body" id="customize-body"></div>
+  </dialog>
+
+  <!-- History Drawer -->
+  <dialog id="history-sheet" class="drawer drawer-wide">
+    <div class="drawer-head">
+      <h2 id="history-title">History</h2>
+      <div class="seg" data-ranges></div>
+      <button class="icon-btn" data-close type="button" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <div class="seg" data-metrics></div>
+      <div id="history-chart" class="chart-box history-chart"></div>
+      <div class="hist-stats" id="history-stats"></div>
+    </div>
+  </dialog>
+
+  <!-- Context Inspector Drawer -->
+  <dialog id="inspector-sheet" class="drawer">
+    <div class="drawer-head">
+      <h2 id="inspector-title">Details</h2>
+      <button id="btn-inspector-close" class="icon-btn" type="button" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="drawer-body" id="inspector-body"></div>
+  </dialog>
+
+  <!-- Command Palette -->
+  <dialog id="cmd-dialog" class="cmd-modal">
+    <div class="cmd-head">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="cmd-input" type="search" placeholder="Jump to view, account, agent, runner, action…" autocomplete="off" spellcheck="false">
+      <kbd>Esc</kbd>
+    </div>
+    <div id="cmd-list" class="cmd-list" role="listbox"></div>
+  </dialog>
+
+  <!-- Styled Confirmation Modal -->
+  <dialog id="confirm-dialog" class="confirm-modal">
+    <h3 id="confirm-title">Confirm</h3>
+    <p id="confirm-body" class="muted"></p>
+    <div class="confirm-actions">
+      <button id="confirm-cancel" class="btn ghost" type="button">Cancel</button>
+      <button id="confirm-ok" class="btn danger" type="button">Confirm</button>
+    </div>
+  </dialog>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>

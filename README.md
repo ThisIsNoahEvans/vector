@@ -19,7 +19,9 @@ Open [Vector on this computer](http://127.0.0.1:4191). The first run creates a p
 - **Overview** brings the issue queue, active jobs, host status and hub load together.
 - **Issues** opens the decision queue. Select one or many, check the plan, then approve, defer or close. Approved jobs have a ten-second undo window.
 - **Agents** shows worker placement, progress, answers and completed runs. Use **Waiting agents** for questions from workers and native T3 requests.
-- **Hosts** shows CPU, memory, disk and freshness. Open a host for history, runners, storage, processes, worktrees, provider quotas, usage and notification settings. **Unhealthy hosts** filters the list to current problems.
+- **Hosts** shows health, live usage and active agents for each machine. Open a host and choose **System**, **Performance**, **T3 activity**, **AI usage**, **CI runners** or **Storage** to keep inspecting that machine. Select the host name to switch machines. Available sections depend on what the hub or collector can report.
+- **Waiting agents** and **Unhealthy hosts** stay in the header. Use either shortcut while reviewing work. Unsent notes, comments and replies stay in the current tab as you move between sections. Reloading or closing the tab clears them.
+- **Theme** follows the operating system. Pick Light, Dark or Slate in the sidebar to override it on this device. On phones, tap **More** to open the sidebar.
 
 ## Add another machine
 

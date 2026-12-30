@@ -214,7 +214,7 @@ async function connectT3(params) {
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const FILES = new Set(['/index.html', '/app.js', '/workspace.js', '/workspace.css', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
+const FILES = new Set(['/index.html', '/shell.js', '/startup.js', '/infrastructure.css', '/app.js', '/workspace.js', '/workspace.css', '/style.css', '/icon.svg', '/fonts/geist.woff2', '/fonts/geist-mono.woff2']);
 
 async function body(req) {
   let s = '';
@@ -222,7 +222,19 @@ async function body(req) {
   return JSON.parse(s || '{}');
 }
 
-const LOGIN = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vector</title><link rel="stylesheet" href="/style.css"><form class="login" method="post" action="/login"><h1>Vector</h1><label for="k">Access key</label><input id="k" name="key" type="password" autocomplete="current-password" required autofocus><p>It is in data/access-key on the PC that runs this.</p><button class="primary">Sign in</button></form>`;
+const login = failed => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Vector</title>
+<link rel="icon" href="/icon.svg"><script src="/startup.js"></script><link rel="stylesheet" href="/style.css">
+</head><body class="vector sign-in">
+<main><form class="login" method="post" action="/login">
+<h1><img src="/icon.svg" width="32" height="32" alt="">Vector</h1>
+<label for="k">Hub access key</label>
+<input id="k" name="key" type="password" autocomplete="current-password" required autofocus aria-describedby="help${failed ? ' problem' : ''}">
+${failed ? '<p id="problem" role="alert">That key did not match. Check the hub access key and try again.</p>' : ''}
+<p id="help">Find your key in <code>data/access-key</code> on the machine running Vector.</p>
+<button type="submit" class="primary">Sign in</button>
+</form></main></body></html>`;
 
 async function fromGrok(req, path, send) {
   if (req.method !== 'POST') return send(405, { error: 'Use POST' });
@@ -262,10 +274,10 @@ async function handle(req, res) {
       return res.end();
     }
     if (given) await new Promise((r) => setTimeout(r, 1000));
-    return send(given ? 401 : 200, LOGIN, TYPES['.html']);
+    return send(given ? 401 : 200, login(Boolean(given)), TYPES['.html']);
   }
-  const path = url.pathname === '/' ? '/index.html' : url.pathname;
-  if (path === '/style.css' || path.startsWith('/fonts/') || signedIn(req)) {
+  const path = ['/', '/inspect', '/inspect/', '/inspect/index.html'].includes(url.pathname) ? '/index.html' : url.pathname;
+  if (['/style.css', '/startup.js', '/icon.svg'].includes(path) || path.startsWith('/fonts/') || signedIn(req)) {
     if (req.method === 'GET' && FILES.has(path)) return sendStatic(req, res, join(ROOT, 'public', path), TYPES[extname(path)], { immutable: path.startsWith('/fonts/') });
   } else if (!path.startsWith('/api/')) {
     res.writeHead(303, { location: '/login' });

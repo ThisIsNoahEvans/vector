@@ -1,3 +1,4 @@
+import { scheduleSection } from './tabs.js';
 // Filterable, searchable, sortable Worktrees & Orphans explorer.
 import { toast } from './actions.js';
 import { openInspector } from './app.js';
@@ -156,5 +157,4 @@ async function tick() {
   } catch {}
 }
 
-tick();
-setInterval(() => { if (!document.hidden) tick(); }, 15_000);
+scheduleSection(tick, 15_000, (_, sub) => sub === 'worktrees');
