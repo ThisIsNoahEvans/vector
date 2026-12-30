@@ -54,6 +54,16 @@ let panelBehind = false; // the panel still names issues that are no longer tick
 let order = [];
 const picked = new Set();
 const pendingIds = new Set();
+// Unsent messages stay in this tab, outside the persisted server snapshot.
+const drafts = new Map();
+function keepDraft(id, field, control) {
+  const key = field + ':' + id;
+  if (drafts.has(key)) control.value = drafts.get(key);
+  control.addEventListener('input', () => {
+    if (control.value) drafts.set(key, control.value);
+    else drafts.delete(key);
+  });
+}
 const saved = store.get('filters', {});
 const F = { can: new Set(saved.can), type: new Set(saved.type), repo: new Set(saved.repo), say: new Set(saved.say), group: saved.group ?? 'can', q: '' };
 const saveFilters = () => store.set('filters', { can: [...F.can], type: [...F.type], repo: [...F.repo], say: [...F.say], group: F.group });
@@ -595,6 +605,10 @@ async function decide(ids, path, body, done, undo, ui = {}) {
       const failedSet = new Set(failed.map((f) => f.id));
       const succeeded = ids.filter((id) => !failedSet.has(id));
       const good = succeeded.length;
+      for (const id of succeeded) {
+        if (path === '/api/approve') drafts.delete('note:' + id);
+        if (path === '/api/close') for (const field of ['close', 'reason', 'duplicate']) drafts.delete(field + ':' + id);
+      }
       const undoSucceeded = undo && (() => undo(succeeded));
       if (failed.length) toast(`${good ? `${good} ${done}. ` : ''}${failed.length} failed: ${failed[0].error}`, {
         error: true, undo: good > 0 && ui.undoPartial && undoSucceeded,
@@ -705,6 +719,7 @@ function approvePanel(i) {
   const effort = h('select', { id: 'effort', disabled: true, class: 'is-loading' });
   const why = h('p', { class: 'small muted', id: 'why' }, h('span', { class: 'inline-load' }, spin(), 'Checking machines and quotas…'));
   const note = h('textarea', { id: 'note', placeholder: i.ai?.achievable === 'answer_first' ? 'Answer the question above' : 'Anything the agent should know (optional)' });
+  keepDraft(i.id, 'note', note);
   const approveBtn = h('button', { type: 'button', class: 'primary', id: 'do-approve' }, 'Approve, build and deploy');
   const laterBtn = h('button', { type: 'button', id: 'do-later' }, view === 'later' ? 'Back to Issues' : 'Later');
   const closeBtn = h('button', { type: 'button', id: 'do-close', 'aria-expanded': 'false', 'aria-controls': 'close', onclick: toggleClose }, 'Close issue');
@@ -881,10 +896,14 @@ function toggleClose() {
 const stillTicked = (ids) => ids.filter((id) => picked.has(id));
 
 function closePanel(ids, i) {
-  const start = i?.ai?.duplicate_of ? 'duplicate' : i?.ai?.achievable === 'looks_done' ? 'completed' : 'not_planned';
+  const start = (i && drafts.get('reason:' + i.id)) || (i?.ai?.duplicate_of ? 'duplicate' : i?.ai?.achievable === 'looks_done' ? 'completed' : 'not_planned');
   const dup = h('input', { type: 'number', min: '1', value: String(i?.ai?.duplicate_of ?? ''), inputmode: 'numeric' });
   const dupField = h('label', { class: 'field', hidden: start !== 'duplicate' }, h('span', {}, 'Number of the issue it repeats'), dup);
   const comment = h('textarea', { placeholder: 'Posted on the issue (optional)' });
+  if (i) {
+    keepDraft(i.id, 'close', comment);
+    keepDraft(i.id, 'duplicate', dup);
+  }
   const submitBtn = h('button', { type: 'submit' }, ids.length > 1 ? `Close ${ids.length} issues` : 'Close issue');
   const options = [['not_planned', 'Not doing it'], ['completed', 'Already done'], ...(i ? [['duplicate', 'Duplicate']] : [])];
   const panel = h('form', { class: 'panel', id: 'close', hidden: Boolean(i), style: 'margin-top:12px', onsubmit: (e) => {
@@ -892,7 +911,10 @@ function closePanel(ids, i) {
     const reason = $('input:checked', panel).value;
     void close(i ? ids : stillTicked(ids), { reason, comment: comment.value, ...(reason === 'duplicate' ? { duplicateOf: Number(dup.value) || null } : {}) }, { btn: submitBtn, extras: [comment, dup] });
   } }, h('h3', {}, ids.length > 1 ? `Close ${ids.length} issues on GitHub` : 'Close on GitHub'),
-  h('fieldset', { class: 'choices', 'aria-label': 'Reason', onchange: (e) => { dupField.hidden = e.target.value !== 'duplicate'; } }, options.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name: 'reason', value: v, checked: v === start }), t))),
+  h('fieldset', { class: 'choices', 'aria-label': 'Reason', onchange: (e) => {
+    dupField.hidden = e.target.value !== 'duplicate';
+    if (i) drafts.set('reason:' + i.id, e.target.value);
+  } }, options.map(([v, t]) => h('label', {}, h('input', { type: 'radio', name: 'reason', value: v, checked: v === start }), t))),
   dupField, h('label', { class: 'field' }, h('span', {}, 'Comment'), comment), h('div', { class: 'row' }, submitBtn));
   return panel;
 }
@@ -921,9 +943,11 @@ async function loadOriginal(i, token, force = false) {
   }
   if (token !== drawing) return;
   const box = h('textarea', { id: 'comment', 'aria-label': 'Add a comment', placeholder: 'Write a comment on GitHub…' });
+  keepDraft(i.id, 'comment', box);
   const send = h('button', { type: 'button', onclick: () => withBusy(send, 'Posting…', async () => {
     try {
       await call('/api/comment', { id: i.id, body: box.value });
+      if (drafts.get('comment:' + i.id) === box.value) drafts.delete('comment:' + i.id);
       issueCache.delete(i.id);
       toast('Comment posted');
       if (token === drawing) { box.value = ''; await loadOriginal(i, token, true); }
@@ -971,8 +995,11 @@ function drawBulk(box, ids, animate) {
 
 /* ---------- agents ---------- */
 const HISTORY = 50;
+const replies = new Map();
+const question = j => JSON.stringify([j.thread_id, j.run_id, j.detail]);
 function drawJobs(main, fresh) {
-  const typed = new Map([...main.querySelectorAll('.job form input')].map((e) => [e.name, e.value]));
+  const questions = new Map(S.jobs.filter(j => j.state === 'needs_you').map(j => [j.id, question(j)]));
+  for (const [id, draft] of replies) if (questions.get(id) !== draft.question) replies.delete(id);
   const existing = $('.jobs', main);
   const byId = new Map([...main.querySelectorAll('.job')].map(row => [row.dataset.job, row]));
   const waiting = view === 'waiting';
@@ -1001,11 +1028,9 @@ function drawJobs(main, fresh) {
         if (time && time.textContent !== label) time.textContent = label;
         box.append(slot);
       } else {
-        if (old && old.question !== j.detail) typed.delete('r' + j.id);
-        const row = job(j, typed);
+        const row = job(j);
         row.dataset.job = String(j.id);
         row.signature = signature;
-        row.question = j.detail;
         box.append(row);
       }
     }
@@ -1048,13 +1073,21 @@ function moved(j) {
     j.override_reason ? `Reason: ${j.override_reason}` : 'No reason given.');
 }
 
-function job(j, typed) {
+function job(j) {
   const rowButtons = [];
   const act = (btn, busyText, action, message, extras = []) => withBusy(btn, busyText, async () => {
-    try { await call('/api/job', { id: j.id, action, message }); await refresh(true); } catch (e) { toast(e.message, { error: true }); }
+    try {
+      await call('/api/job', { id: j.id, action, message });
+      if (replies.get(j.id)?.question === question(j)) replies.delete(j.id);
+      await refresh(true);
+    } catch (e) { toast(e.message, { error: true }); }
   }, extras);
   const [repo, n] = j.issue_id.split('#');
-  const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: j.run_id ? 'Answer, or empty to accept' : 'Reply, or leave empty to say carry on', value: typed.get(`r${j.id}`) ?? '' });
+  const reply = h('input', { name: `r${j.id}`, 'aria-label': 'Reply to the agent', placeholder: j.run_id ? 'Answer, or empty to accept' : 'Reply, or leave empty to say carry on', value: replies.get(j.id)?.text ?? '' });
+  reply.addEventListener('input', () => {
+    if (reply.value) replies.set(j.id, { question: question(j), text: reply.value });
+    else replies.delete(j.id);
+  });
   const at = j.ended_at ?? j.started_at ?? j.created_at;
 
   const retryBtn = j.state === 'needs_you' && !j.thread_id && !j.run_id && h('button', { type: 'button', onclick: () => act(retryBtn, 'Retrying…', 'retry', '', rowButtons) }, 'Try again');

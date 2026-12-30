@@ -30,3 +30,69 @@ test('a failed host refresh leaves issue decisions available', async () => {
   page.$('[data-page=decide]').click();
   assert.equal(page.$$('.item').length, 1);
 });
+
+test('the host summary and section links belong to the selected machine', async () => {
+  const laptop = { ...remote, status: 'online', problems: [], cpu: 10, memory: 77, disk: 42,
+    threads: [{ id: 't', title: 'Fix a regression', state: 'running' }] };
+  const page = await openPage({ hash: '#host/c-2', api: { '/api/overview': () => ({ hosts: [host, laptop] }) } });
+  assert.equal(page.$('#main').hidden, true);
+  assert.equal(page.$('#host-lead').hidden, false);
+  assert.match(page.$('#host-lead').textContent, /Laptop.*Online.*CPU10%.*Memory77%.*Active agents1.*Fix a regression/);
+  assert.equal(page.$('[data-page=history]').getAttribute('href'), '#machine/c-2/history');
+  assert.equal(page.$('[data-page=storage]').getAttribute('href'), '#storage/c-2');
+  assert.equal(page.$('[data-key=inspect-agents]').getAttribute('href'), '#agents/c-2');
+});
+
+test('search stays visible and an issue removed remotely cannot still be approved', async () => {
+  const page = await openPage({ issues: [issue(1), issue(2)] });
+  page.$('#q').type('Issue 1');
+  await page.go('hosts');
+  await page.go('decide');
+  assert.equal(page.$('#q').value, 'Issue 1');
+  await page.open(1);
+  assert.ok(page.$('#do-approve'));
+  page.server.issues.shift();
+  await page.poll();
+  assert.equal(page.$('#do-approve'), null);
+});
+
+test('unsent notes and comments are isolated by issue when checking hosts', async () => {
+  const page = await openPage({ issues: [issue(1), issue(2)] });
+  await page.open(1);
+  page.$('#note').type('Check the logs');
+  page.$('#comment').type('Following up');
+  page.$('#do-close').click();
+  page.$('#close input[value=completed]').click();
+  page.$('#close textarea').type('Confirmed');
+  await page.go('hosts');
+  await page.go('decide');
+  await page.open(2);
+  assert.equal(page.$('#note').value, '');
+  assert.equal(page.$('#comment').value, '');
+  await page.open(1);
+  assert.equal(page.$('#note').value, 'Check the logs');
+  assert.equal(page.$('#comment').value, 'Following up');
+  assert.equal(page.$('#close textarea').value, 'Confirmed');
+  assert.equal(page.$('#close input:checked').value, 'completed');
+  page.button('Post comment').click();
+  await page.settle();
+  assert.equal(page.$('#comment').value, '');
+});
+
+test('new questions appear while typing and drafts only follow the original question', async () => {
+  const one = work(1, { state: 'needs_you', thread_id: 'a', detail: 'Which project?' });
+  const page = await openPage({ hash: '#waiting', jobs: [one] });
+  const answer = page.$('.job form input');
+  answer.type('Studio');
+  page.server.jobs.push(work(2, { state: 'needs_you', thread_id: 'b', detail: 'Ready?' }));
+  await page.poll();
+  assert.equal(page.$$('.job').length, 2);
+  assert.ok(page.active === answer && answer.isConnected);
+  assert.equal(answer.value, 'Studio');
+  await page.go('hosts');
+  await page.go('waiting');
+  assert.equal(page.$('.job form input').value, 'Studio');
+  one.detail = 'Which machine?';
+  await page.poll();
+  assert.equal(page.$('.job form input').value, '');
+});
