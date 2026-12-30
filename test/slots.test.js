@@ -84,3 +84,20 @@ test('the canonical link survives a stale T3 repository name but must match the 
   await dispatchSlots(f);
   assert.deepEqual(f.sent, ['0']);
 });
+
+test('an explicit safe surrender unblocks the queue without closing a blocked job', async t => {
+  const f = fixture(t);
+  await dispatchSlots(f);
+  f.rows[0].worker_status = 'blocked';
+  const read = f.machines.read;
+  const stopped = { thread: { threadId: '0', latestRunId: 'turn', status: 'completed' }, text: 'TRIAGE: BLOCKED access' };
+  f.machines.read = (env, id) => id === '0' ? stopped : read(env, id);
+  await finishDeployments(f);
+  await dispatchSlots(f);
+  assert.deepEqual(f.sent, ['0', '2']);
+  stopped.text = 'TRIAGE: BLOCKED RELEASED access';
+  await finishDeployments(f);
+  await dispatchSlots(f);
+  assert.deepEqual(f.sent, ['0', '2', '1']);
+  assert.equal(f.rows[0].state, 'running');
+});
