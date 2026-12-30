@@ -1,5 +1,5 @@
 // Old bookmarks contain a fragment which the HTTP server never sees.
-if (location.pathname.startsWith('/inspect/')) {
+if (location.pathname === '/inspect' || location.pathname.startsWith('/inspect/')) {
   const destination = (location.hash || '#overview').replace(/^#overview(?=\/|$)/, '#host').replace(/^#pcs$/, '#host');
   history.replaceState(null, '', '/' + destination);
 }

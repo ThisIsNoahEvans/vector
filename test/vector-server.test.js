@@ -56,6 +56,22 @@ test('a fresh hub works without T3 and accepts only paired reports and owner cha
   assert.equal(await gatewayGet('/api/companion/commands', 'http'), 403);
   assert.equal(await gatewayGet('/api/companion/commands', 'https'), 401);
   assert.equal(await gatewayGet('/mcp', 'https'), 405);
+  const shell = await (await request('/')).text();
+  assert.match(shell, /id="telemetry"/);
+  assert.doesNotMatch(shell, /<iframe|id="hero-grid"/);
+  for (const path of ['/inspect', '/inspect/', '/inspect/index.html']) {
+    assert.equal(await (await request(path)).text(), shell, path);
+  }
+  const panels = await (await request('/inspect/panels.html')).text();
+  assert.match(panels, /id="hero-grid"/);
+  assert.doesNotMatch(panels, /<html|<body|<iframe|<script/);
+  for (const path of ['/startup.js', '/shell.js', '/infrastructure.css', '/inspect/style.css', '/inspect/prefs.js']) {
+    assert.equal((await request(path)).status, 200, path);
+    assert.equal(await gatewayGet(path, 'https'), 404, path);
+  }
+  const login = await (await request('/login')).text();
+  assert.match(login, /class="vector sign-in"/);
+  assert.doesNotMatch(login, /id="problem"/);
   const first = await overview();
   assert.equal(first.t3Installed, false);
   assert.equal(first.hosts[0].id, 'local');

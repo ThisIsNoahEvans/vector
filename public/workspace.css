@@ -1,19 +1,3 @@
-:root {
-  --bg: light-dark(#f5f7fb, #101219);
-  --surface: light-dark(#fff, #191d26);
-  --sunk: light-dark(#edf1f7, #242936);
-  --line: light-dark(#e0e4ee, #2d3342);
-  --text: light-dark(#192136, #e9edfa);
-  --muted: light-dark(#596982, #a8b6d1);
-  --accent: light-dark(#304fcb, #a6baff);
-  --chosen: light-dark(#e9efff, #263356);
-  --warn: light-dark(#9d441c, #ffbb8e);
-  --warn-bg: light-dark(#fff1e6, #442b24);
-  --ok: light-dark(#087253, #6cdebb);
-  --ok-bg: light-dark(#e3f6ef, #173b34);
-  --rail: #141a2a;
-  --gutter: clamp(20px, 2.4vw, 42px);
-}
 body.vector {
   height: 100dvh;
   grid-template-columns: 214px minmax(0, 1fr);
@@ -139,24 +123,6 @@ body > .bar .conn-dot:not(.is-offline,.is-busy,.is-stale) { background: var(--ok
 @media (min-width: 1050px) {
   .v-page > .v-fleet .v-host { grid-template-columns: minmax(180px,1.75fr) auto repeat(3,minmax(90px,1fr)) auto; }
   .v-page > .v-fleet :is(.v-name,.v-metric,.v-host > .v-icon) { grid-area: auto; }
-}
-/* Shared Vector palette, resolved before the first frame. */
-:root[data-theme="light"] { color-scheme: light; }
-:root:is([data-theme="obsidian"], [data-theme="slate"]) { color-scheme: dark; }
-:root[data-theme="slate"] { --bg:#0d1523; --surface:#141f32; --rail:#101a2d; --line:#2b3a53; --sunk:#1d2b44; }
-:root {
-  --cpu: light-dark(#4269df,#8baaff);
-  --mem: light-dark(#09896e,#4ee3bd);
-  --disk: light-dark(#866acb,#c9a8ff);
-  --bad: light-dark(#b63037,#ff9399);
-  --bad-bg: light-dark(#ffebec,#43242e);
-  --hover: light-dark(#eef2fa,#232b3d);
-  --faint: light-dark(#64718b,#9aabc6);
-  --strong: light-dark(#c8d0e1,#48536b);
-  --mono: 'Geist Mono', ui-monospace, monospace;
-  font-size: 14px;
-  caret-color: var(--accent);
-  scrollbar-color: var(--strong) transparent;
 }
 #quick-nav, #menu { display: none; }
 #side { scrollbar-color: #414d68 transparent; scrollbar-width: thin; }
