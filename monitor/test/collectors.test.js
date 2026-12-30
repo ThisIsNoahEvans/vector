@@ -15,6 +15,7 @@ import { parseSystemctlBatch } from '../src/collectors/systemdUnits.js';
 import {
   createBoundedTextBuffer,
   linuxServerSkipReason,
+  standaloneReadyPattern,
   stopChild,
   waitForServerReady,
 } from './helpers/serverProcess.js';
@@ -301,8 +302,6 @@ function httpGet(port, urlPath, headers = {}) {
     req.end();
   });
 }
-
-const standaloneReadyPattern = /agentpcmonitor listening on https?:\/\/127\.0\.0\.1:([1-9]\d*) \(auth /;
 
 test('server startup helper fails promptly with bounded stderr and cleanup does not hang after early exit', async () => {
   // 1. Early exit before startup rejects promptly with stderr diagnostics and stopChild returns immediately

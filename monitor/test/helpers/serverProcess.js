@@ -1,4 +1,6 @@
 const DEFAULT_MAX_STDERR_BYTES = 4096;
+export const standaloneReadyPattern = /agentpcmonitor listening on https?:\/\/127\.0\.0\.1:([1-9]\d*) \(auth /;
+
 const TRUNCATED_SUFFIX = '\n...[truncated]';
 
 export function linuxServerSkipReason(platform = process.platform) {
