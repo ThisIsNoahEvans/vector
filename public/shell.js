@@ -62,6 +62,12 @@ async function loadPanels() {
     await Promise.all([import('/inspect/app.js'), import('/inspect/history.js'), import('/inspect/worktrees.js'),
       import('/inspect/timeline.js'), import('/inspect/usage.js'), import('/inspect/customize.js')]);
     const alerts = await import('/inspect/alerts.js');
+    byId('alerts-sheet').addEventListener('close', () => {
+      if (location.hash === '#alerts') {
+        history.replaceState(null, '', '#host');
+        window.dispatchEvent(new Event('hashchange'));
+      }
+    });
     status.hidden = true;
     return alerts;
   } catch (e) {

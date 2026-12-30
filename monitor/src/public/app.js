@@ -1587,7 +1587,11 @@ subscribePrefs((_, key) => {
   forceRenderAll();
 });
 
-window.addEventListener('apm:tab', () => forceRenderAll());
+window.addEventListener('apm:tab', () => {
+  // A newly chosen scope must never display the previous host’s paused data.
+  if (paused) togglePause();
+  forceRenderAll();
+});
 window.addEventListener('apm:forecasts', () => {
   if (!snap) return;
   renderLimits(snap.limits, true);

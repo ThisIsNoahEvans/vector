@@ -146,6 +146,8 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
     const root = $('#host-lead');
     root.hidden = section() !== 'host' || !pc;
     if (root.hidden) return;
+    if ($('#telemetry').dataset.stream === 'paused' && root.dataset.host === pc.id) return;
+    root.dataset.host = pc.id;
     const active = pc.status === 'online' && !failure;
     const threads = active ? pc.threads : null;
     const note = failure || pc.problems.join(' · ') || (active ? 'No current warnings' : 'Awaiting a report');

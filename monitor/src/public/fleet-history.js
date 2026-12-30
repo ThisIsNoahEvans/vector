@@ -136,31 +136,44 @@ function node(parent, tag, text, className) {
   return el;
 }
 
-function draw(canvas, points, end) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const theme = getComputedStyle(canvas);
+// Keep first-day charts legible without implying a full day of measurements.
+// Use real timestamps and restart each trace after a gap or offline period.
+function draw(card, points, end) {
+  const observed = points.filter(p => finite(p.t) && p.status === 'online' && metrics.some(([key]) => pct(p[key])));
+  if (observed.length < 2) {
+    node(card, 'p', observed.length ? 'First sample received. The chart starts with the next reading.' : 'No readings in this period.', 'fh-meta');
+    return;
+  }
+  const start = Math.max(end - DAY, observed[0].t);
+  const span = Math.max(1, end - start);
+  const chart = node(card, 'div', null, 'fh-traces');
+  chart.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 1000 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  chart.append(svg);
   for (const [key, , color] of metrics) {
-    ctx.strokeStyle = theme.getPropertyValue(color).trim();
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.lineWidth = 2;
-    let previous = null;
+    const line = document.createElementNS(svg.namespaceURI, 'path');
+    let path = '';
+    let connect = false;
     for (const p of points) {
-      if (!pct(p[key]) || p.status !== 'online') {
-        previous = null;
+      if (!pct(p[key]) || p.status !== 'online' || !finite(p.t) || p.t < start) {
+        connect = false;
         continue;
       }
-      const x = 3 + (canvas.width - 6) * (1 - (end - p.t) / DAY);
-      const y = 3 + (canvas.height - 6) * (1 - p[key] / 100);
-      if (previous && !p.gap && !p.breakBefore) {
-        ctx.beginPath();
-        ctx.moveTo(...previous);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-      }
-      ctx.fillRect(x - 1, y - 1, 2, 2);
-      previous = [x, y];
+      const x = 1000 * (p.t - start) / span;
+      const next = connect && !p.gap && !p.breakBefore;
+      path += (next ? 'L' : 'M') + x.toFixed(2) + ',' + (100 - p[key]).toFixed(2) + (next ? '' : 'l0,0');
+      connect = true;
     }
+    line.setAttribute('d', path);
+    line.setAttribute('stroke', 'var(' + color + ')');
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.append(line);
+  }
+  const axis = node(card, 'div', null, 'fh-axis fh-meta');
+  for (const time of [start, start + span / 2, end]) {
+    node(axis, 'span', new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }));
   }
 }
 
@@ -187,11 +200,7 @@ function historyCard(parent, pc, summary, end, pick) {
     return;
   }
 
-  const canvas = node(card, 'canvas');
-  canvas.width = 720;
-  canvas.height = 180;
-  canvas.setAttribute('aria-hidden', 'true');
-  draw(canvas, points, end);
+  draw(card, points, end);
   const legend = node(card, 'p', null, 'fh-meta fh-legend');
   for (const [key, label, color] of metrics) {
     const item = node(legend, 'span');
@@ -229,7 +238,7 @@ function createPanel(root) {
   past.setAttribute('data-in', 'history');
   node(node(past, 'div', null, 'card-head'), 'h2', 'Last 24 hours');
   const charts = node(past, 'div', null, 'fh-grid');
-  node(past, 'p', 'Breaks in a line are times the PC was not observed.', 'note');
+  node(past, 'p', 'Gaps show when Vector received no readings.', 'note');
   const section = node(root, 'section', null, 'fh card');
   section.setAttribute('data-in', 'placement');
   node(node(section, 'div', null, 'card-head'), 'h2', 'Where to run work');
