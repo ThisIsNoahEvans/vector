@@ -96,3 +96,21 @@ test('new questions appear while typing and drafts only follow the original ques
   await page.poll();
   assert.equal(page.$('.job form input').value, '');
 });
+
+test('new host samples update the chart and meters without disturbing work or keyboard focus', async () => {
+  let cpu = 23;
+  const api = { '/api/overview': () => ({ hosts: [{ ...host, cpu }], history: [
+    { ts: 1000, cpuPct: 20, memPct: 40 }, { ts: 2000, cpuPct: cpu, memPct: 44 },
+  ] }) };
+  const page = await openPage({ hash: '', issues: [issue(1)], api });
+  const first = page.$('.v-row');
+  const chart = page.$('.v-plot');
+  first.focus();
+  cpu = 50;
+  await page.poll();
+  assert.ok(page.active === first && first.isConnected);
+  assert.ok(chart === page.$('.v-plot'));
+  assert.match(chart.getAttribute('aria-valuetext'), /CPU 50%.*Memory 44%/);
+  assert.match(page.$('.v-host').textContent, /CPU50%/);
+  assert.equal(page.$('#net-banner').hidden, true);
+});

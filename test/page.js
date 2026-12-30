@@ -51,6 +51,13 @@ class Element extends Node {
   constructor(tag, page) { super(); this.tag = tag; this.page = page; }
   get isConnected() { return this === this.page.body || super.isConnected; }
   get children() { return this.childNodes.filter((n) => n instanceof Element); }
+  get childElementCount() { return this.children.length; }
+  isEqualNode(other) {
+    return other instanceof Element && other.tag === this.tag
+      && other.attrs.size === this.attrs.size && [...this.attrs].every(([k, v]) => other.attrs.get(k) === v)
+      && other.childNodes.length === this.childNodes.length
+      && this.childNodes.every((n, i) => n instanceof Text ? n.data === other.childNodes[i].data : n.isEqualNode(other.childNodes[i]));
+  }
   get firstElementChild() { return this.children[0] ?? null; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
   set textContent(s) { this.replaceChildren(String(s)); }

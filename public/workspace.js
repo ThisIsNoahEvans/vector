@@ -48,23 +48,30 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
     h('button', { type: 'button', class: cls, onclick }, symbol && icon(symbol), label);
   const count = (n) => h('span', { class: 'v-count' }, String(n ?? '–'));
   const inspect = (id, tab = 'host') => '#' + tab + '/' + encodeURIComponent(id);
-  function replace(el, ...kids) {
+  // Retain the actual buttons, links and chart while their panels update.
+  // Reconcile only inert layout containers. Leaf controls own their listeners.
+  function update(previous, next) {
+    if (previous.isEqualNode(next)) return;
+    if (previous.setSamples && next.setSamples) {
+      previous.setSamples(next.samples);
+      return;
+    }
+    if (previous.className === next.className && !previous.hasAttribute('aria-label')
+      && previous.childElementCount === next.childElementCount
+      && previous.matches('.v-page, .v-split, .v-column, .v-section, .host-summary')) {
+      const incoming = [...next.children];
+      [...previous.children].forEach((child, i) => update(child, incoming[i]));
+    } else previous.replaceWith(next);
+  }
+  function replace(el, next) {
     const before = document.activeElement;
     const key = el.contains(before) && before.getAttribute('data-key');
     const top = el.scrollTop;
-    // Keep identical sections, including selection, expanded controls and pointer targets.
     const previous = el.firstElementChild;
-    if (previous && previous.isEqualNode?.(kids[0])) return;
-    if (previous && kids[0]?.classList.contains('v-page') && previous.classList.contains('v-page')) {
-      const old = new Map([...el.querySelectorAll('[data-key]')].map(e => [e.dataset.key, e]));
-      for (const next of kids[0].querySelectorAll('[data-key]')) {
-        const item = old.get(next.dataset.key);
-        if (item?.isEqualNode?.(next)) next.replaceWith(item);
-      }
-    }
-    fill(el, ...kids);
-    if (key) [...el.querySelectorAll('[data-key]')].find(e => e.dataset.key === key)?.focus({ preventScroll: true });
-    el.scrollTop = top;
+    if (previous && el.childElementCount === 1) update(previous, next);
+    else fill(el, next);
+    if (key && !before.isConnected) [...el.querySelectorAll('[data-key]')].find(e => e.dataset.key === key)?.focus({ preventScroll: true });
+    if (el.scrollTop !== top) el.scrollTop = top;
   }
 
   let inflight;
@@ -182,21 +189,83 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
         [!live && (pc.seen ? 'Last known · ' + ago(pc.seen) : 'No report yet'), ...pc.problems].filter(Boolean).join(' · ')));
   }
 
+  function activityPlot(samples, clock) {
+    const plot = h('div', { class: 'v-plot', role: 'slider', tabindex: '0', 'data-key': 'hub-activity',
+      'aria-label': 'Hub activity by time', 'aria-valuemin': 0 });
+    const lines = h('div', { class: 'lines', 'aria-hidden': 'true' });
+    const marker = h('span', { class: 'cursor', hidden: true });
+    const output = h('output', { hidden: true, 'aria-hidden': 'true' });
+    plot.append(lines, marker, output);
+    let position = 0;
+    let selectedTime;
+    let x;
+    const select = (index, visible = true) => {
+      position = Math.max(0, Math.min(plot.samples.length - 1, index));
+      const p = plot.samples[position];
+      const text = clock(p.ts) + ' · CPU ' + Math.round(p.cpuPct) + '% · Memory ' + Math.round(p.memPct) + '%';
+      plot.setAttribute('aria-valuenow', position);
+      plot.setAttribute('aria-valuetext', text);
+      selectedTime = visible ? p.ts : undefined;
+      output.hidden = marker.hidden = !visible;
+      if (!visible) return;
+      output.textContent = text;
+      const left = x(p) / 10;
+      marker.style.left = left + '%';
+      output.style.left = left + '%';
+      output.style.transform = 'translateX(-' + left + '%)';
+    };
+    function closest(time) {
+      const index = plot.samples.findIndex(p => p.ts >= time);
+      if (index < 0) return plot.samples.length - 1;
+      if (index && plot.samples[index].ts - time > time - plot.samples[index - 1].ts) return index - 1;
+      return index;
+    }
+    plot.setSamples = data => {
+      plot.samples = data;
+      const start = data[0].ts;
+      const end = data.at(-1).ts;
+      x = p => 1000 * (p.ts - start) / (end - start || 1);
+      const points = key => data.map(p => x(p).toFixed(2) + ',' + (100 - Math.min(100, Math.max(0, p[key]))).toFixed(2)).join(' ');
+      const cpu = points('cpuPct');
+      // Only finite numeric samples enter this static SVG template.
+      lines.innerHTML = '<svg viewBox="0 0 1000 100" preserveAspectRatio="none">' +
+        '<polygon class="fill" points="0,100 ' + cpu + ' 1000,100"/>' +
+        '<polyline vector-effect="non-scaling-stroke" class="memPct" points="' + points('memPct') + '"/>' +
+        '<polyline vector-effect="non-scaling-stroke" class="cpuPct" points="' + cpu + '"/></svg>';
+      plot.setAttribute('aria-valuemax', data.length - 1);
+      select(selectedTime === undefined ? data.length - 1 : closest(selectedTime), selectedTime !== undefined);
+    };
+    plot.addEventListener('keydown', e => {
+      const at = { ArrowLeft: position - 1, ArrowDown: position - 1, ArrowRight: position + 1,
+        ArrowUp: position + 1, Home: 0, End: plot.samples.length - 1 }[e.key];
+      if (at === undefined) return;
+      e.preventDefault();
+      select(at);
+    });
+    const inspectPoint = e => {
+      const rect = plot.getBoundingClientRect();
+      const start = plot.samples[0].ts;
+      select(closest(start + (plot.samples.at(-1).ts - start) * (e.clientX - rect.left) / rect.width));
+    };
+    plot.addEventListener('pointermove', inspectPoint);
+    plot.addEventListener('pointerdown', inspectPoint);
+    plot.addEventListener('pointerleave', () => { if (document.activeElement !== plot) select(plot.samples.length - 1, false); });
+    plot.addEventListener('focus', () => select(position));
+    plot.addEventListener('blur', () => select(plot.samples.length - 1, false));
+    plot.setSamples(samples);
+    return plot;
+  }
+
   function loadChart() {
     const data = fleet?.history?.filter((p) => [p.ts, p.cpuPct, p.memPct].every(Number.isFinite)) ?? [];
     const latest = data.at(-1);
     if (!latest) return null;
     const start = data[0].ts;
     const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const graph = h('div', { class: 'v-plot', role: 'img', 'aria-label': 'Hub CPU and memory, from ' + clock(start) + ' to ' + clock(latest.ts) });
-    const points = (key) => data.map((p) => [1000 * (p.ts - start) / (latest.ts - start || 1), 100 - Math.min(100, Math.max(0, p[key]))].join(',')).join(' ');
-    // Only finite numbers enter the SVG. Gaps on the time axis reflect the sampling interval.
-    graph.innerHTML = '<svg viewBox="0 0 1000 100" preserveAspectRatio="none">' +
-      ['memPct', 'cpuPct'].map((key) => '<polyline vector-effect="non-scaling-stroke" points="' + points(key) + '" class="' + key + '"/>').join('') + '</svg>';
     return h('section', { class: 'v-section v-chart' }, head('Hub activity', h('a', { href: inspect('local', 'machine') + '/history' }, 'History', icon('right'))),
       h('div', { class: 'v-key' }, h('span', {}, 'CPU ', h('b', {}, Math.round(latest.cpuPct) + '%')),
         h('span', {}, 'Memory ', h('b', {}, Math.round(latest.memPct) + '%'))),
-      data.length > 1 ? [graph, h('div', { class: 'v-axis' }, clock(start), h('span', {}, clock(latest.ts)))]
+      data.length > 1 ? [activityPlot(data, clock), h('div', { class: 'v-axis' }, clock(start), h('span', {}, clock(latest.ts)))]
         : h('p', { class: 'muted' }, 'Collecting the next sample…'));
   }
 
@@ -263,7 +332,7 @@ export function createWorkspace({ $, h, fill, call, go, open, ago, toast, refres
       h('span', {}, h('b', {}, 'Connect T3 Code'), ' for supervised agents and linked environments.'),
       button('Settings', () => $('#open-settings').click()));
     replace(main, h('div', { class: 'v-page' }, setup,
-      h('div', { class: 'v-split' }, h('div', {}, issues, workers), h('div', {}, hostPanel, !failure && loadChart()))));
+      h('div', { class: 'v-split' }, h('div', { class: 'v-column' }, issues, workers), h('div', { class: 'v-column' }, hostPanel, !failure && loadChart()))));
   }
 
   function dialog(title, ...content) {
