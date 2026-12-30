@@ -43,7 +43,7 @@ test('only these commands are abandoned at their timeout', () => {
   // Add to this list only a command that certainly changes nothing.
   const known = [/lookup.js .*input: JSON.stringify\(\{ query \}\), readOnly: true/, /remotes\.js .*run\('git', \['var', name\], \{ readOnly: true \}\)/,
     /remotes\.js .*run\('git', \['-C', root, 'config', '--list', '--show-origin', '-z'\], \{ readOnly: true \}\)/,
-    /remotes\.js .*run\('git', \['-C', root, 'remote', 'get-url', 'origin'\], \{ readOnly: true \}\)/, /github.js .*run\('gh', args,/, /github.js .*run\('gh', \['api', `repos\/\$\{repo\}\/issues\/\$\{number\}`\],/, /machines.js .*run\('t3', \['thread', 'show'/, /routing.js .*'score.py'/];
+    /remotes\.js .*run\('git', \['-C', root, 'remote', 'get-url', 'origin'\], \{ readOnly: true \}\)/, /github.js .*run\('gh', args,/, /github.js .*run\('gh', \['api', `repos\/\$\{repo\}\/pulls\/\$\{number\}`\],/, /github.js .*run\('gh', \['api', `repos\/\$\{repo\}\/issues\/\$\{number\}`\],/, /machines.js .*run\('t3', \['thread', 'show'/, /routing.js .*'score.py'/];
   assert.equal(lines.length, known.length, lines.join('\n'));
   for (const k of known) assert.equal(lines.filter((l) => k.test(l)).length, 1, String(k));
   // The GraphQL helper takes any query, so check that it is only given queries.

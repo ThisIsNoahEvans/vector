@@ -136,7 +136,7 @@ test('existing runs keep one launcher until handover, including across a restart
   assert.match(launches[0].prompt, /TRIAGE: WAITING SLOT/);
   assert.doesNotMatch(launches[0].prompt, /t3_thread_send|notifyOnCompletion/);
   assert.match(launches[0].prompt, /Do not send messages to the supervisor/);
-  assert.match(launches[0].prompt, /explicit grant/);
+  assert.match(launches[0].prompt, /automatic deployment queue/);
   assert.match(launches[0].prompt, /Reserve BLOCKED for an indispensable owner action/);
   assert.equal(jobs.all()[0].thread_id, 'worker-1');
   await approve(2, { body: 'See #1' });
@@ -247,23 +247,24 @@ test('shared workers generate one status digest, including idle turns between ob
   assert.equal(jobs.all().find(j => j.id === 1).state, 'needs_you');
 });
 
-test('a failed worker, lost contact and recovery reach Neon without re-launching or completing the job', async t => {
+test('failures wake Neon while normal recovery updates the board quietly', async t => {
   const { db, jobs, supervisor, machines, manager, approve, handover, launches, messages } = withHosts(t);
   await handover();
   await approve(1, { pick: { env: 'remote' } });
   await manager.supervise();
   supervisor.status = 'completed';
   for (const status of ['failed', 'unreachable', 'running']) {
-    db.exec('UPDATE runs SET last_tick=last_tick-100');
+    db.exec('UPDATE runs SET last_tick=last_tick-100, last_added=0');
     machines.recentThreads = async () => {
       if (status === 'unreachable') throw new Error('offline');
       return new Map([['worker-1', { threadId: 'worker-1', status }]]);
     };
     await manager.monitor();
     await manager.supervise();
-    assert.match(messages.at(-1), new RegExp('Jobs 1 — ' + status));
+    assert.equal(jobs.all()[0].worker_status, status);
+    if (status !== 'running') assert.match(messages.at(-1), new RegExp('Jobs 1 — ' + status));
   }
-  assert.equal(messages.length, 3);
+  assert.equal(messages.length, 2);
   assert.equal(launches.length, 1);
   assert.equal(jobs.all()[0].state, 'running');
 });
@@ -375,7 +376,7 @@ test('one current report per shared worker, with a fresh signal on each new turn
   assert.deepEqual(rows[0].jobs, [2, 1]);
   assert.equal(rows[0].status, 'slot request');
   assert.deepEqual(rows[0].prs, [['a/b', 42, 'open', false]]);
-  assert.equal(reads, 1);
+  assert.equal(reads, 3); // one observation and a fresh eligibility check on each pass
   thread.latestRunId = 'two';
   text = 'TRIAGE: BLOCKED private question';
   await manager.monitor();

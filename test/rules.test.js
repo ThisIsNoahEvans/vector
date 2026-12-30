@@ -118,7 +118,7 @@ test('workers distinguish a confirmed PR watch from permission to merge', () => 
     assert.match(prompt, /If unavailable or unsuccessful.*recheck the current head, base, checks and reviews/);
     const marker = prompt.match(/TRIAGE: \w+ CHECKS/)[0];
     assert.equal(readMarker(marker).detail, 'CHECKS');
-    assert.equal(prompt.includes('explicit grant from Neon'), Boolean(supervisor));
+    assert.equal(prompt.includes('automatic deployment queue'), Boolean(supervisor));
   }
 });
 
