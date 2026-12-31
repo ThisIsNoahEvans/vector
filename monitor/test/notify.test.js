@@ -1,3 +1,5 @@
+import { classifyRunner } from '../src/collectors/runners.js';
+import { createStopLookup } from '../src/collectors/runnerStops.js';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { test } from 'node:test';
@@ -125,4 +127,43 @@ test('a runner on standby raises nothing, a runner that is down does', () => {
   const down = runner('down', { activeState: 'failed', subState: 'failed' });
   engine.evaluate(down, [], at(610));
   assert.deepEqual(titles(engine.evaluate(down, [], at(680))), ['Runner r1 is down']);
+});
+
+test('autoscaler stop and start stay silent, but a later unrequested stop alerts and recovers', async () => {
+  const engine = createEngine(null, { now: T0 });
+  const stopped = { active: false, activeState: 'inactive', subState: 'dead', unitFileState: 'enabled', result: 'success' };
+  const running = { ...stopped, active: true, activeState: 'active', subState: 'running' };
+  const sample = (service, planned = false) => snapshot({ runners: { runners: [{
+    name: 'burst', service, state: classifyRunner(service, false, planned),
+  }] } });
+  const lookup = createStopLookup(async name => name === 'burst' ? 12_000_000 : 0);
+  const standby = sample(stopped, await lookup('burst', 11_500_000));
+  assert.equal(standby.runners.runners[0].state, 'standby');
+  for (const [time, row] of [[0, sample(running)], [100, standby], [200, standby], [300, sample(running)]]) {
+    assert.deepEqual(engine.evaluate(row, [], at(time)), []);
+  }
+  const unexpected = sample(stopped, await lookup('burst', 13_000_000));
+  engine.evaluate(unexpected, [], at(400));
+  assert.deepEqual(titles(engine.evaluate(unexpected, [], at(470))), ['Runner burst is down']);
+  assert.deepEqual(titles(engine.evaluate(sample(running), [], at(480))), ['Runner burst is back']);
+  for (const failure of [{ result: 'signal' }, { activeState: 'failed' }, { nRestarts: 4 }, { subState: 'failed' }]) {
+    assert.equal(classifyRunner({ ...stopped, ...failure }, false, true), 'down');
+  }
+  assert.equal(classifyRunner(stopped, false, true, 1), 'down');
+});
+
+test('stop lookup retries missing evidence and caches only the matching transition', async () => {
+  let calls = 0;
+  const lookup = createStopLookup(async () => {
+    if (++calls === 1) throw Error('journal unavailable');
+    return 20_000_000;
+  });
+  assert.equal(await lookup('burst', 0, 0), false);
+  assert.equal(await lookup('burst', 19_000_000, 0), false);
+  assert.equal(await lookup('burst', 19_000_000, 1000), false);
+  assert.equal(await lookup('burst', 19_000_000, 16000), true);
+  assert.equal(await lookup('burst', 19_000_000, 120000), true);
+  assert.equal(calls, 2);
+  assert.equal(await lookup('other', 1_000_000), false);
+  assert.equal(await lookup('burst', 21_000_000), false);
 });

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expandHome } from '../env.js';
+import { createStopLookup } from './runnerStops.js';
 import { readScale } from './runnerScale.js';
 import { runnerPeers } from './runnerPeers.js';
 import { queueDuBytes } from './duQueue.js';
@@ -425,13 +426,15 @@ function getGitHubRunnersCached(apiPath) {
 /**
  * 'busy' | 'idle' | 'standby' | 'down'. An on-demand runner has a unit that is not enabled at
  * boot and that something else (such as an autoscaler) starts when jobs queue. Stopped cleanly,
- * it is on standby. An enabled unit that is stopped, or any unit that failed, is down.
+ * it is on standby. Enabled units need evidence for this specific stop.
  */
-export function classifyRunner(service, busy = false) {
+export function classifyRunner(service, busy = false, scaledDown = false, journalErrorCount = 0) {
   if (service.active) return busy ? 'busy' : 'idle';
   const stopped = service.activeState === 'inactive' || service.activeState === 'deactivating';
-  const onDemand = service.unitFileState === 'disabled';
-  return stopped && onDemand && service.result === 'success' ? 'standby' : 'down';
+  if (!stopped || service.result !== 'success' || service.nRestarts || journalErrorCount) return 'down';
+  if (service.unitFileState === 'disabled') return 'standby';
+  const cleanStop = service.activeState === 'inactive' && service.subState === 'dead';
+  return cleanStop && service.unitFileState === 'enabled' && scaledDown ? 'standby' : 'down';
 }
 
 /**
@@ -450,6 +453,7 @@ export function confirmGithubOffline(name, { serviceActive, status, sampleAt }, 
   return seen.get(name).count >= 2;
 }
 
+const wasScaledDown = createStopLookup();
 const remoteReports = runnerPeers(process.env.APM_RUNNER_PEERS);
 
 export async function collectRunners({ procScan = null, unitMap = null, active = true } = {}) {
@@ -501,6 +505,9 @@ export async function collectRunners({ procScan = null, unitMap = null, active =
       ]);
 
       const journalErrors = journalBatchCache.byUnit.get(r.unit) || [];
+      const scaledDown = service.activeState === 'inactive' && service.unitFileState === 'enabled' &&
+        service.result === 'success' && !journalErrors.length &&
+        await wasScaledDown(r.name, unitInfo.inactiveSinceUs);
       const ghScope = ghByApiPath.get(r.apiPath);
       const ghStatus = ghScope?.runners?.get(r.agentName) || null;
       const ghInfo = ghStatus && {
@@ -516,7 +523,7 @@ export async function collectRunners({ procScan = null, unitMap = null, active =
         repo: r.repo,
         scopeKind: r.scopeKind,
         service,
-        state: classifyRunner(service, busy),
+        state: classifyRunner(service, busy, scaledDown, journalErrors.length),
         busy,
         worker: worker ? { pid: worker.pid, cpuPct: worker.cpuPct, rssBytes: worker.rssBytes } : null,
         currentJob: busy ? diag.currentJob : null,
